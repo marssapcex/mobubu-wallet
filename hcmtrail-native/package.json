@@ -26,7 +26,8 @@
     "test:pool:key": "node --test test/eth-key-fresh.test.mjs",
     "test:routes": "node --test test/eth-clearing.test.mjs",
     "test:routes:fresh": "node --test test/eth-clearing-fresh.test.mjs",
-    "test:prover:browser": "node --test test/prover-browser.test.mjs"
+    "test:prover:browser": "node --test test/prover-browser.test.mjs",
+    "check:stark": "node scripts/check-stark-pins.mjs"
   },
   "devDependencies": {
     "@nomicfoundation/edr": "0.25.1",
