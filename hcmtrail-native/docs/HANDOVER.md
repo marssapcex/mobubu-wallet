@@ -1,0 +1,81 @@
+# Bàn giao — trạng thái, cách nghiệm thu, việc còn lại
+
+Ngày: 2026-11-18 · Nhánh `arena/32000e7e-mobubu-wallet` · PR #5
+
+Mục đích: để người nhận repo biết **cái gì chạy được ngay**, **cái gì phải build**, **cái gì
+chưa viết**, và nghiệm thu bằng lệnh nào. Không có mục nào ở đây yêu cầu tin vào lời nói.
+
+## 1. Trong hộp có gì
+
+| Lớp | File | Trạng thái |
+| --- | --- | --- |
+| Hợp đồng | `contracts/ethereum/*.sol` (6 file sản phẩm), `contracts/vault/*.sol` (3) | ✅ |
+| Verifier + chương trình STARK | `contracts/vendor/nonos/**` (MIT), `spec/not-before/**` (161 KB, gồm proof thật) | ✅ |
+| Prover | `pool/prover-wasm.rs`, `pool/wasm.mjs`, `apps/eth-pool/proof-worker.mjs`, `scripts/build-pool-wasm.sh` | ⚠️ binary phải tự build |
+| Client | `pool/protocol.mjs`, `local.mjs`, `view.mjs`, `keeper`, `relayer` | ✅ module, không CLI |
+| Test | `test/*.test.mjs` (22), `audit/solidity/*.t.sol` (34) | ✅ |
+| Tài liệu | `README.md`, `SECURITY.md`, `LICENSES.md`, `docs/*`, `audit/CHECKLIST.md` | ✅ |
+| Deploy | `scripts/build-vault.mjs` (devnet only) | ⚠️ chưa có mainnet |
+
+## 2. Nghiệm thu trên máy sạch (8 bước, ~5 phút, không cần Rust/Foundry)
+
+```bash
+cd hcmtrail-native
+npm i                            # 1
+npm run build:pool:legacy        # 2 → 40.501 / 24.137 / 8.843 B
+npm test                         # 3 → 22/22 (đo được ~106 s)
+npm run check:stark              # 4 → toàn bộ pin KHỚP
+node -e 'console.log(require("./contracts/vendor/nonos/spec/not-before/transfer-eth-shape1/publics.json").publics.length)'  # 5 → 37
+sha256sum contracts/vendor/nonos/chunk*.hex | cut -c1-16        # 6 → 7097bd97… cf67feac… 599369fe…
+grep -n 'STARK_IMAGE' contracts/vault/NativeStark.sol           # 7 → 0x4364151e…2429
+grep -n 'releaseAllowed' pool/release-policy.mjs                # 8 → false
+```
+
+Bước 3–4 phải xanh trên máy **không có** Rust/Foundry. Nếu đỏ, dừng lại và báo lỗi kèm output.
+
+## 3. Nghiệm thu phần zk-STARK (cần toolchain)
+
+```bash
+# Foundry 1.x + solc 0.8.24 (Paris, optimizer 200)
+forge test --match-path 'audit/solidity/*' --no-match-contract '^StatefulInvariantTest$'   # 34 test
+FOUNDRY_PROFILE=stateful forge test --match-contract '^StatefulInvariantTest$'             # 6 bất biến
+
+# rustc 1.88.0 + wasm32-unknown-unknown (đúng phiên bản, script từ chối bản khác)
+npm run build:pool:legacy:wasm   # → build/eth-pool/prover.wasm 768.237 B
+npm run test:pool:key            # → proof ~95 KB, withdraw ~8,2 M gas
+```
+
+Số đo lần chạy cuối trong môi trường này: proof **95.656 B**, **343,8 s** trong Chromium,
+withdraw **8.238.300 gas**, coverage **75/83 hàm · 513/586 dòng (87,5%)**.
+
+## 4. Việc còn lại, theo thứ tự nên làm
+
+1. **Tối ưu gas** 8,24 M → ~3,86 M (số của upstream cho cùng shape). Ba nghi phạm đã ghi ở
+   `docs/AUDIT-SOLIDITY.md` §5.6 và `docs/HANDOFF-STARK.md` mức 1.
+2. **F-7**: thay `knownRoot` vĩnh viễn bằng vòng root hữu hạn (~40 dòng).
+3. **F-3**: thêm hạn hoàn cho khoá cross-lane (hoặc ghi rõ quy trình keeper).
+4. **F-9**: cân nhắc `notAfter` trong `PoolSpend` (đổi ABI, cần epoch chuyển tiếp).
+5. **Mức 3 của zk**: statement riêng (batch clearing + luật 9 bps) nếu muốn khác NON-OS —
+   nhiều tuần, cần môi trường Rust, xem `docs/HANDOFF-STARK.md`.
+6. **Audit độc lập** trước mọi giá trị thật; hiện chưa có, và upstream cũng tự ghi "before any
+   external audit", chỉ Sepolia.
+7. **Quyết định license**: prover AGPL-3.0 (xem `LICENSES.md`) trước khi thương mại hoá.
+8. Xác minh địa chỉ outbox (Arbitrum) / messenger (Base) khớp tài liệu chính thức trước khi
+   deploy, vì `Transport.check` chỉ kiểm "có code".
+
+## 5. Điều không được làm khi chưa hoàn tất 4 và 6
+
+- Bật `releaseAllowed` thành `true`.
+- Cho phép `build-pool-wasm.sh` chạy không kèm `--legacy-devnet`.
+- Nhận tiền thật vào pool này.
+
+## 6. Nơi tra cứu nhanh
+
+| Câu hỏi | File |
+| --- | --- |
+| Kiến trúc + đối chiếu Tornado | `README.md` |
+| Rủi ro đang mở, giả định tin cậy | `SECURITY.md` |
+| Phát hiện → bản sửa → bài test | `audit/CHECKLIST.md` |
+| Chi tiết campaign + coverage | `docs/AUDIT-SOLIDITY.md` |
+| Ranh giới zk-STARK, việc còn lại | `docs/HANDOFF-STARK.md` |
+| License từng phần | `LICENSES.md` |
