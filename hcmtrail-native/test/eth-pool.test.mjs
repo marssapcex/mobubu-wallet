@@ -20,16 +20,21 @@ const release = async (vm, at) => {
   await vm.provider.send('evm_mine', []);
 };
 
-function mock(domain, root) {
+function mock(domain, initialRoot) {
   let n = 1000n;
+  let root = initialRoot;
   const notBefore = 1_794_999_600n;
+  // F-7: a proof is only valid against one of the last ROOT_HISTORY roots, so a
+  // wallet re-reads currentRoot() whenever it starts proving. Long loops below
+  // publish enough roots to scroll past the one they started with.
+  const refresh = (next) => { root = next; };
   const spend = () => ({ root, notBefore, nullifiers: [p(n++), p(n++)], change: [p(n++), p(n++)] });
   const proof = (s, leg) => keccak256(abi.encode(['uint256[]'], [statement(s, leg)]));
   function order(terms, value, refundOwner = p(n++)) {
     const s = spend();
     return [proof(s, reservationLeg(domain, terms, value, refundOwner)), s, terms, value, refundOwner];
   }
-  return { spend, proof, order };
+  return { spend, proof, order, refresh };
 }
 
 const has = (name) => (error) => error.revert?.name === name || error.data?.startsWith(id(`${name}()`).slice(0, 10));
@@ -95,7 +100,9 @@ test('test-only state machine: atomic 100-way payout, exact live 18/26, partial 
   assert.equal(await staking.fundedWei(), depositFees);
   const tenEth = parseEther('10');
   const domain = await pool.domain();
-  const { spend, proof, order } = mock(domain, await pool.currentRoot());
+  const wallet = mock(domain, await pool.currentRoot());
+  const { spend, proof, order } = wallet;
+  const reanchor = async () => wallet.refresh(await pool.currentRoot());
   const terms = (amount, target, i, more) => ({ amount, target, round: 1n, recipient: to(i), salt: p(i + 1n), ...more });
   const reserve = (args) => send(pool.reserve, ...args);
   const read = () => readPool(pool, vm.provider, vm.fromBlock, { snapshot: true });
@@ -123,13 +130,17 @@ test('test-only state machine: atomic 100-way payout, exact live 18/26, partial 
   await reserve(order(first, amount - 1n));
   const leftover = order(terms(amount, 100, 978n), 123n);
   await reserve(leftover); // incomplete; must not count among the 100
-  for (let i = 101n; i < 200n; i++) await reserve(order(terms(amount, 100, i), amount));
+  for (let i = 101n; i < 200n; i++) {
+    await reanchor();
+    await reserve(order(terms(amount, 100, i), amount));
+  }
   state = await read();
   assert.deepEqual(state.batches.find((r) => r.amount === amount).count, 100);
   assert.equal(await pool.reservedNative(), batch.amount * 18n + amount * 100n + 123n);
   assert.equal(await pool.reservedRefundLeaves(), 120n);
 
   // Solo works while both batches have money reserved, drawing only from the shielded book.
+  await reanchor();
   const s = spend();
   const solo = 7_017n;
   const leg = directLeg(to(1234n), solo, staking.target);
@@ -240,7 +251,7 @@ test('same verified implementation on three isolated VMs; notes, fee pots and ch
   assert.equal(await src.staking.fundedWei(), quoteFee(gross).fee);
   for (const vm of others) {
     assert.notEqual(await src.pool.domain(), await vm.pool.domain());
-    assert.equal(await vm.pool.knownRoot(root), false);
+    assert.equal(await vm.pool.isKnownRoot(root), false);
     assert.equal(await vm.pool.shieldedNative(), 0n);
     assert.equal(await vm.staking.fundedWei(), 0n);
   }

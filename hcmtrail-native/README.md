@@ -19,8 +19,8 @@ trong Web Worker.
 | 3. Verifier chương trình | `contracts/Verifier.sol` (snarkjs sinh) | [`contracts/vendor/nonos/`](contracts/vendor/nonos) `StarkProofReader`, `NbStraightEvaluatorAt`, `WalkNb_A`, `chunk0..2.hex` + [`contracts/vault/NativeStark.sol`](contracts/vault/NativeStark.sol) (ghim image/params/offset) | ✅ vendored MIT, ghim hash |
 | 4. Chương trình + vector | — | [`contracts/vendor/nonos/spec/not-before/`](contracts/vendor/nonos/spec/not-before): `program.bin`, `image.bin`, `blob0/1.bin`, `params.json`, và **một proof thật 94,7 KB** + `request/publics` | ✅ commit, `npm run check:stark` |
 | 5. Prover | `src/` + snarkjs | [`pool/prover-wasm.rs`](pool/prover-wasm.rs) (shim Rust 57 dòng) + [`pool/wasm.mjs`](pool/wasm.mjs) + [`apps/eth-pool/proof-worker.mjs`](apps/eth-pool/proof-worker.mjs) (Web Worker) | ⚠️ **`prover.wasm` không nằm trong git** — build cần rustc 1.88.0 |
-| 6. Client/CLI | `src/cli.js`, `config.js` | [`pool/`](pool) (`protocol.mjs`, `local.mjs`, `view.mjs`, `keeper`, `relayer`) + [`apps/eth-pool/`](apps/eth-pool) | ✅ module; **không có CLI** |
-| 7. Test/Deploy | `test/`, `migrations/` | [`test/`](test) (22 test JS + fixtures), [`audit/solidity/`](audit/solidity) (34 test Forge), `scripts/build-vault.mjs` | ✅; deploy thật chưa có |
+| 6. Client/CLI | `src/cli.js`, `config.js` | [`pool/`](pool) (`protocol.mjs`, `local.mjs`, `view.mjs`, `keeper`, `relayer`, `cli.mjs`) + [`apps/eth-pool/`](apps/eth-pool) | ✅ module + CLI (`npx hcmtrail`) |
+| 7. Test/Deploy | `test/`, `migrations/` | [`test/`](test) (28 test JS + fixtures), [`audit/solidity/`](audit/solidity) (34 test Forge), `scripts/build-vault.mjs` | ✅; deploy thật chưa có |
 
 Khác biệt cốt lõi so với Tornado: Tornado commit **source circuit** và Verifier do snarkjs
 sinh. Ở đây source circuit nằm ở repo Rust riêng (AGPL-3.0), repo này chỉ commit **chương
@@ -36,9 +36,9 @@ contracts/
   vault/      NativeNoteDeposits · NativeNoteTree · NativeStark
   vendor/nonos/  verifier MIT + chunk0..2.hex + spec/not-before (chương trình + vector)
   research/stark256/  FRI nghiên cứu (không dùng cho tiền thật)
-pool/         protocol · local · view · keeper · relayer · release-policy · wasm · prover-wasm.rs
+pool/         protocol · local · view · keeper · relayer · cli · release-policy · wasm · prover-wasm.rs
 apps/eth-pool/  proof-worker.mjs (Web Worker) + preview UI
-test/         *.test.mjs (22) + fixtures/*.sol (harness, transport giả lập)
+test/         *.test.mjs (28: pool, staking, token, relayer, clearing, 256-FRI, note-tree, cli) + fixtures/*.sol
 audit/        solidity/ (34 test Forge, 3 campaign) + CHECKLIST.md + medusa/echidna config
 docs/         AUDIT-SOLIDITY · HANDOFF-STARK · HANDOVER · ETH-POOL · ETH-FEE-STAKING · …
 scripts/      build-vault.mjs (npm solc) · build-pool-wasm.sh (rustc 1.88.0) · check-stark-pins
@@ -48,9 +48,20 @@ scripts/      build-vault.mjs (npm solc) · build-pool-wasm.sh (rustc 1.88.0) ·
 
 ```bash
 npm i
-npm run build:pool:legacy      # 40.501 B init+args · 24.137 B runtime · 8.843 B staking
-npm test                       # 22/22 (đã đo: 106 s)
+npm run build:pool:legacy      # 40.951 B init+args · 24.370 B runtime · 8.843 B staking
+npm test                       # 28/28 (đã đo: ~120 s)
 npm run check:stark            # sha256 mọi pin + đối chiếu 37 word, không cần toolchain
+```
+
+Lệnh nhanh (offline, không cần RPC):
+
+```bash
+npx hcmtrail quote 0.25                          # phí 9 bps + cách chia note
+npx hcmtrail note --amount 0.02 --chain-id 31337 --pool 0x…
+npx hcmtrail check --key hceth3.… --chain-id 31337 --pool 0x…
+npx hcmtrail prover                              # wasm có sẵn hay phải build
+npx hcmtrail pins                                # = npm run check:stark
+npx hcmtrail status --rpc <url> --pool 0x…       # cần RPC
 ```
 
 Tuỳ chọn (cần cài thêm):
@@ -69,11 +80,14 @@ PROVER_BROWSER=1 CHROMIUM_LIBS=<dir chứa libnss3.so> npm run test:prover:brows
 
 ## Trạng thái và giới hạn
 
-- Solidity: **34 test Forge + 22 test JS**, coverage 75/83 hàm / 513/586 dòng (87,5%).
+- Solidity: **34 test Forge + 28 test JS**, coverage 75/83 hàm / 513/586 dòng (87,5%).
+- F-7 **đã sửa**: root chỉ sống 100 lần publish (giống Tornado), proof trên root cũ bị
+  `UnknownRoot`. Đổi lại runtime pool là **24.370 B**, chỉ còn **206 B** dưới trần EIP-170
+  — mọi thay đổi tiếp theo phải đo lại kích thước trước khi thêm code.
 - zk-STARK: verifier + chương trình + vector đã ghim và kiểm bằng hash; prover phải tự build.
 - **Chưa có**: statement riêng cho HCMTrail (batch clearing + luật 9 bps), tối ưu gas
-  (8,24 M → mục tiêu 3,86 M), hạn hoàn cho khoá cross-lane (F-3), vòng root hữu hạn (F-7),
-  `notAfter` cho proof (F-9), chạy Echidna/Medusa, test trên chain thật, audit độc lập.
+  (8,24 M → mục tiêu 3,86 M), hạn hoàn cho khoá cross-lane (F-3), `notAfter` cho proof
+  (F-9), chạy Echidna/Medusa, test trên chain thật, audit độc lập.
 - Chi tiết: [docs/AUDIT-SOLIDITY.md](docs/AUDIT-SOLIDITY.md),
   [audit/CHECKLIST.md](audit/CHECKLIST.md), [docs/HANDOVER.md](docs/HANDOVER.md).
 

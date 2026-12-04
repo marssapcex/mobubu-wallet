@@ -144,10 +144,28 @@ xấp xỉ `2^256` khi chỉ có **1 wei HCMT** stake và phí chạm trần. Kh
 (cần ~3,4×10^20 ETH phí), nhưng câu "mọi giá trị đã scale vừa 256 bit kể cả khi chỉ có
 một đơn vị stake" là quá mạnh; nên viết lại là "không thể đạt trong thực tế".
 
-### F-7 (Thông tin) — `knownRoot` không bao giờ bị xoá
+### F-7 (Thông tin) — `knownRoot` không bao giờ bị xoá — **ĐÃ SỬA**
 
-Mỗi root mới tốn một slot vĩnh viễn. Không phải lỗi bảo mật (không hết hạn root là
-đúng ý đồ chống griefing ví), chỉ là tăng trưởng storage không giới hạn.
+Bản đầu lưu `mapping(bytes32 => bool)` nên mỗi root mới tốn một slot vĩnh viễn: storage
+tăng không giới hạn và proof cầm bao lâu cũng được.
+
+Bản sửa (`NativeNoteTree`): vòng `bytes32[ROOT_HISTORY]` với `ROOT_HISTORY = 100` (đúng
+con số của Tornado Cash), cộng `mapping(bytes32 => uint256)` trỏ root → slot+1 để kiểm
+tra là **hai SLOAD** thay vì quét 100 slot (~210k gas). Root bị đẩy ra khỏi vòng sẽ trả
+`isKnownRoot == false`, proof dựng trên nó bị `UnknownRoot`. Sự kiện `RootExpired` được
+phát khi một root rời cửa sổ.
+
+Đánh đổi có chủ ý: ví phải đọc `currentRoot()` **lúc bắt đầu** sinh proof, và proof phải
+được gửi trước khi có thêm 100 lần publish khác. Một proof mất ~6 phút trong trình duyệt;
+100 lần publish trong 6 phút chỉ xảy ra dưới tải rất cao — cùng giới hạn như Tornado.
+
+Bài test: `test/note-tree.test.mjs` (chạy trên EDR, cùng bytecode Solidity):
+- `root ring keeps exactly the last ROOT_HISTORY roots and reports expiry` — root thứ 1
+  còn sống qua 100 lần publish, chết ở lần thứ 101; `rootAt` khớp vị trí vòng.
+- `a proof built on an evicted root is rejected with UnknownRoot` — proof dựng trên root
+  đã bị đẩy ra bị từ chối, cùng khuôn proof đó qua root mới thì chi tiền thật.
+- `eth-pool.test.mjs` cập nhật: hộp đen không còn giữ root cũ; ví đọc lại `currentRoot()`
+  trước mỗi lần sinh proof hàng loạt (`reanchor`).
 
 ### F-8 (Thông tin) — chi lô là all-or-nothing với 35.000 gas mỗi người nhận
 
@@ -155,10 +173,12 @@ Mỗi root mới tốn một slot vĩnh viễn. Không phải lỗi bảo mật 
 hợp đồng cần nhiều gas hơn sẽ làm **toàn bộ** lô revert. Không mất tiền, nhưng một địa
 chỉ "khó tính" chặn được lô (người nhận do chính người nạp chọn, nên rủi ro tự gây).
 
-### F-9 (Thông tin) — proof không có hạn dùng; root không hết hạn
+### F-9 (Thông tin) — proof không có hạn dùng; root chỉ sống trong cửa sổ 100
 
 `_consume` chỉ ràng buộc `notBefore` (là *sàn* thời gian, theo lưới 600 s), **không** có
-`notAfter`, và `knownRoot` không bao giờ bị xoá (F-7). Vì vậy một giao dịch đã ký có thể
+`notAfter`. Từ bản sửa F-7, root chỉ sống 100 lần publish, nên proof cũ tự hết hiệu lực
+theo *độ sâu cây* chứ không theo đồng hồ — một tx kẹt mempool hàng giờ vẫn có thể hợp lệ
+nếu trong thời gian đó có ít hơn 100 lần publish. Vì vậy một giao dịch đã ký có thể
 nằm mempool rất lâu — kể cả qua một reorg — rồi vẫn được include và vẫn hợp lệ. Đây
 đúng là lớp sự cố đã dừng THORChain tháng 10/2026 (giao dịch bị reorg, quan sát viên vẫn
 trả tiền), nhưng ở đây hậu quả bị chặn bởi ba thứ: nullifier chỉ dùng một lần
@@ -194,9 +214,12 @@ ABI, cần một epoch chuyển tiếp).
 | `contracts/ethereum/EthPoolState.sol` | `_openOrJoin`: thêm `full`, loại lô đầy khỏi `live`; bỏ guard `entries.length == target` bên trong | sửa F-1; +34 B runtime; ABI và storage layout **không đổi** |
 | `contracts/ethereum/EthFeeStaking.sol` | viết lại comment `_fundFees` cho đúng ngữ nghĩa `fundedWei ≤ 2^128` | sửa F-6; không đổi bytecode logic |
 
-Kích thước sau sửa (`npm run build:pool:legacy`): pool initcode+args **40.501 B**
-(trước 40.467), pool runtime **24.137 B** (trước 24.103, trần 24.576 → còn **439 B**),
-staking runtime **8.843 B** (không đổi).
+Kích thước sau sửa F-1/F-6 (`npm run build:pool:legacy`): pool initcode+args **40.501 B**
+(trước 40.467), pool runtime **24.137 B** (trước 24.103), staking runtime **8.843 B**.
+
+Sau khi sửa F-7 (vòng root): initcode+args **40.951 B**, pool runtime **24.370 B**, trần
+EIP-170 24.576 B → còn **206 B**. `scripts/build-vault.mjs` assert cứng trần này, nên mọi
+thay đổi hợp đồng sau đây phải chạy lại `npm run build:pool:legacy` trước khi commit.
 
 ### 5.2 Chứng minh F-1 đã hết (đỏ trước, xanh sau)
 
@@ -256,7 +279,7 @@ vault trả tiền". Đối chiếu với thiết kế ở đây:
 | Khía cạnh | Thiết kế HCMTrail | Bài test |
 | --- | --- | --- |
 | Khoản nạp bị reorg | Không có đường ghi có nào ngoài `deposit`/`depositBatch` mở rộng chính cây của pool; không có admin/oracle nhận "sự kiện đã quan sát" | `test_NoCreditPathOutsideDepositAndOwnProof` |
-| Root của nhánh bị bỏ | `_consume` đòi `knownRoot[s.root]`; root lạ ⇒ `UnknownRoot` | `test_RootFromAnotherBranchIsRejected` |
+| Root của nhánh bị bỏ | `_consume` đòi `isKnownRoot(s.root)`; root lạ hoặc đã rời vòng ⇒ `UnknownRoot` | `test_RootFromAnotherBranchIsRejected`, `test/note-tree.test.mjs` |
 | "Gửi lại cùng nonce" | Pool không dùng nonce của EOA: quyền chi là **nullifier + commitment**. Gửi lại proof cũ ⇒ `AlreadySpent`; đổi người nhận ⇒ proof sai | `test_ReplayedProofPaysOnceAndCannotBeRetargeted` |
 | Tx kẹt mempool qua reorg | Vẫn hợp lệ (không `notAfter`, root không hết hạn) nhưng **một lần** — xem F-9 | `test_PendingProofStaysValidButSingleUse` |
 | Cùng nullifier cho vé khác | `spent[]` chặn trước khi verify ⇒ không đếm tiền hai lần | `test_SameNullifierCannotFundTwoTickets` |

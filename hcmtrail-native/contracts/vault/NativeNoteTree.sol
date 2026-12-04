@@ -34,13 +34,25 @@ abstract contract NativeNoteTree {
     bytes32 public immutable domain;
     bytes32 public immutable domainLeaf;
 
+    /// How many recent roots a proof may be built against, as in Tornado Cash.
+    /// A prover needs newRoot -> oldRoot plus one generated proof (~6 minutes in
+    /// a browser), so the window has to cover that wait, not just one block.
+    uint256 public constant ROOT_HISTORY = 100;
+
     uint64 public leafCount;
     bytes32 public currentRoot;
-    mapping(bytes32 root => bool) public knownRoot;
     bytes32[TREE_DEPTH] private frontier;
+
+    // Ring of the last ROOT_HISTORY roots. `_slot` maps a live root to its ring
+    // position plus one, so a membership check is two SLOADs instead of a scan
+    // over 100 slots (~210k gas). Zero means "never seen or already evicted".
+    bytes32[ROOT_HISTORY] private _rings;
+    mapping(bytes32 root => uint256 slotPlusOne) private _slot;
+    uint256 private _cursor;
 
     event LeafAppended(uint64 indexed index, bytes32 indexed commitment);
     event RootPublished(bytes32 indexed root, uint64 count);
+    event RootExpired(bytes32 indexed root);
     error NoteTreeFull();
 
     constructor(bytes32 domain_, PoseidonGoldilocks hasher) {
@@ -98,11 +110,29 @@ abstract contract NativeNoteTree {
         assembly ("memory-safe") { z := mload(add(add(empty, 32), mul(level, 32))) }
     }
 
+    /// True while `root` is one of the last ROOT_HISTORY published roots.
+    /// A proof built against an older root is rejected with UnknownRoot, so a
+    /// leaked proof cannot be replayed against the tree forever.
+    function isKnownRoot(bytes32 root) public view returns (bool) {
+        uint256 slot = _slot[root];
+        return slot != 0 && _rings[slot - 1] == root;
+    }
+
     function _publish(bytes32 root, uint64 count) private {
         currentRoot = root;
         leafCount = count;
-        // Do not expire a root while a wallet is computing a proof. Nullifiers never expire either.
-        knownRoot[root] = true;
+        // Bytecode is at the EIP-170 edge, so the ring walk stays minimal: a root
+        // can never repeat (Poseidon collision), so the evicted entry always
+        // points at this slot.
+        uint256 cursor = _cursor;
+        bytes32 evicted = _rings[cursor];
+        if (evicted != bytes32(0)) {
+            delete _slot[evicted];
+            emit RootExpired(evicted);
+        }
+        _rings[cursor] = root;
+        _slot[root] = cursor + 1;
+        _cursor = cursor + 1 == ROOT_HISTORY ? 0 : cursor + 1;
         emit RootPublished(root, count);
     }
 }

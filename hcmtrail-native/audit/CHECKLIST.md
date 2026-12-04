@@ -36,7 +36,7 @@ Kỳ vọng: (a) `34 passed; 0 failed`; (b) `6 invariants passed`; (c) `22 pass`
 | F-4 | Thông tin | Người rút trực tiếp có thể tự là relayer hợp lệ và nhận lại nửa phí | Chấp nhận (không phải lỗi), đã ghi | `test_DirectWithdrawChargesExactlyNineBpsAndSharesTheRebate` — đo đúng `fee/2` vào `relayCredit` |
 | F-5 | Thông tin | Rebate relayer chỉ tồn tại trên lab 31337–31339 | Chấp nhận; cổng chain ID giữ nguyên | `HcmtToken`/`EthShieldedPool` kiểm chain ID ở constructor |
 | F-6 | Thông tin | Comment biên tràn của `EthFeeStaking` lạc quan (nói tới 2^256) | **ĐÃ SỬA** (comment nói đúng trần `fundedWei` 2^128 ⇒ check revert) | `StakingInvariantTest` + fuzz `depositFees` |
-| F-7 | Thông tin | `knownRoot` không bao giờ bị xoá | Chấp nhận: root không hết hạn theo thiết kế; cần theo dõi off-chain | `StatefulInvariantTest.invariant_treeStaysBounded` |
+| F-7 | Thông tin | `knownRoot` không bao giờ bị xoá (storage vô hạn, proof không hết hiệu lực) | **ĐÃ SỬA** (`NativeNoteTree`: vòng `ROOT_HISTORY = 100` + `isKnownRoot`, `RootExpired`) | `test/note-tree.test.mjs` — root thứ 1 sống qua 100 lần publish và chết ở lần 101; proof trên root bị đẩy ra revert `UnknownRoot`, cùng khuôn proof qua root mới chi tiền thật |
 | F-8 | Thông tin | Chi lô all-or-nothing, ~35k gas/người nhận; một người nhận chặn cả lô | Chấp nhận (người nạp tự chọn người nhận), đã ghi | `test_RejectingRecipientRevertsWholeBatchThenRefunds` — cả lô revert, không chi đồng nào, sau hết hạn hoàn đủ 5 phần |
 | F-9 | Thông tin | Proof không có `notAfter`, root không hết hạn ⇒ tx kẹt mempool/reorg vẫn hợp lệ vô hạn (vẫn một lần dùng) | Chấp nhận; khuyến nghị ví ký lại sau N block, hoặc thêm `notAfter` ở epoch sau | `ReorgScenariosTest.test_PendingProofStaysValidButSingleUse` |
 
@@ -122,7 +122,7 @@ Hàm chưa phủ và lý do (đã kiểm, **không** phải bỏ sót):
 - [x] Bộ audit Solidity: 34 test PASS (fuzz 3.145.728 + stateful 1.572.864 lời gọi cũ + chiến dịch mới)
 - [x] Chiến dịch stateful chạy lại trên **bản đã sửa** với `FOUNDRY_PROFILE=stateful`
 - [x] `npm test` 22/22 PASS trên bản đã sửa
-- [x] Kích thước: pool runtime 24.137 B / trần 24.576 B (còn 439 B) — đã ghi lại, không vượt
+- [x] Kích thước: pool runtime 24.370 B / trần 24.576 B (còn **206 B** sau F-7) — đã ghi lại, không vượt
 - [x] Không đổi ABI công khai, không đổi storage layout (chỉ thêm biến `full` cục bộ)
 - [x] Mọi phát hiện F-1…F-8 có dòng trong mục 2 với trạng thái và bằng chứng
 - [x] `docs/AUDIT-SOLIDITY.md` phản ánh trạng thái sau sửa (mục 4 mới)

@@ -16,7 +16,7 @@ statement riêng của HCMTrail.
 | Stateful trên bản đã sửa F-1 | 6 bất biến × 512 × 128 = 393.216 lời gọi PASS | `FOUNDRY_PROFILE=stateful` |
 | Cross-lane (khoá/chi/huỷ/hoàn, retry, làn sai, gói giả) | 9 kịch bản PASS | `audit/solidity/NetworkScenarios.t.sol` |
 | Reorg/replay (bài học THORChain 31/10) | 5 kịch bản PASS | `audit/solidity/ReorgScenarios.t.sol` |
-| JS client + keeper + relayer | 22 test PASS | `npm test` |
+| JS client + keeper + relayer + CLI + vòng root | 28 test PASS | `npm test` |
 | Proof thật qua verifier thật | 1 proof 95.656 B, withdraw 8,24 M gas | `npm run test:pool:key` |
 | Prover trong trình duyệt thật | 1 proof 95.656 B / 343,8 s (Chromium 131) | `npm run test:prover:browser` |
 | Pin của zk-STARK | sha256 + image/params khớp upstream | `npm run check:stark` |
@@ -27,12 +27,12 @@ statement riêng của HCMTrail.
 | # | Mức | Nội dung |
 | --- | --- | --- |
 | F-3 | Thấp (thiết kế) | Khoá note cross-lane không có hạn hoàn theo thời gian; chỉ có `retryAcross`. Cần keeper + theo dõi `outboundNative`. |
-| F-7 | Thông tin | `knownRoot` không bao giờ bị xoá; proof cầm bao lâu cũng được. |
+| ~~F-7~~ | Đã sửa | Root chỉ sống trong cửa sổ 100 lần publish (`NativeNoteTree.isKnownRoot`); proof trên root cũ ⇒ `UnknownRoot`. Test: `test/note-tree.test.mjs`. |
 | F-9 | Thông tin | Proof không có `notAfter`: tx kẹt mempool qua reorg vẫn hợp lệ vô hạn (vẫn một lần dùng). |
 | F-2 | Thấp | Vé 1 wei chỉ ràng buộc 223 bit. |
 | F-8 | Thông tin | Chi lô all-or-nothing; một người nhận từ chối làm cả lô revert (~35k gas/người). |
 
-F-1 (lô đầy khoá làn) và F-6 (comment tràn) **đã sửa**, có test đỏ-trước-xanh-sau.
+F-1 (lô đầy khoá làn), F-6 (comment tràn) và F-7 (root vĩnh viễn) **đã sửa**, mỗi cái có test đỏ-trước-xanh-sau.
 
 ## Giả định tin cậy (không kiểm được trong repo này)
 

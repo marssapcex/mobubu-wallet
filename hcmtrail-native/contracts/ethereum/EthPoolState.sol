@@ -261,7 +261,7 @@ abstract contract EthPoolState is NativeNoteDepositsCore {
     {
         uint256 debit = uint256(amount) + fee;
         if (amount == 0 || debit > maxNoteValue() || debit > shieldedNative) revert InvalidAmount();
-        if (!knownRoot[s.root]) revert UnknownRoot();
+        if (!isKnownRoot(s.root)) revert UnknownRoot();
         if (s.notBefore == 0 || s.notBefore % TIME_GRID != 0 || s.notBefore > block.timestamp || s.notBefore >= Goldilocks.P) {
             revert InvalidTime();
         }
