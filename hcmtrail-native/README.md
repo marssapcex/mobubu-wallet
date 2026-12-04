@@ -18,8 +18,8 @@ trong Web Worker.
 | 2. Circuit/AIR | `circuits/withdraw.circom`, `merkleTree.circom` (Circom) | **Rust AIR upstream** (`STARKs/stark_proofs/src/shield/join/*`) — **không vendor source**, chỉ vendor chương trình đã biên dịch | ⚠️ dùng của NON-OS |
 | 3. Verifier chương trình | `contracts/Verifier.sol` (snarkjs sinh) | [`contracts/vendor/nonos/`](contracts/vendor/nonos) `StarkProofReader`, `NbStraightEvaluatorAt`, `WalkNb_A`, `chunk0..2.hex` + [`contracts/vault/NativeStark.sol`](contracts/vault/NativeStark.sol) (ghim image/params/offset) | ✅ vendored MIT, ghim hash |
 | 4. Chương trình + vector | — | [`contracts/vendor/nonos/spec/not-before/`](contracts/vendor/nonos/spec/not-before): `program.bin`, `image.bin`, `blob0/1.bin`, `params.json`, và **một proof thật 94,7 KB** + `request/publics` | ✅ commit, `npm run check:stark` |
-| 5. Prover | `src/` + snarkjs | [`pool/prover-wasm.rs`](pool/prover-wasm.rs) (shim Rust 57 dòng) + [`pool/wasm.mjs`](pool/wasm.mjs) + [`apps/eth-pool/proof-worker.mjs`](apps/eth-pool/proof-worker.mjs) (Web Worker) | ⚠️ **`prover.wasm` không nằm trong git** — build cần rustc 1.88.0 |
-| 6. Client/CLI | `src/cli.js`, `config.js` | [`pool/`](pool) (`protocol.mjs`, `local.mjs`, `view.mjs`, `keeper`, `relayer`, `cli.mjs`) + [`apps/eth-pool/`](apps/eth-pool) | ✅ module + CLI (`npx hcmtrail`) |
+| 5. Prover | `src/` + snarkjs | [`pool/prover-wasm.rs`](pool/prover-wasm.rs) (shim Rust 57 dòng) + [`pool/wasm.mjs`](pool/wasm.mjs) + [`apps/eth-pool/proof-worker.mjs`](../apps/eth-pool/proof-worker.mjs) (Web Worker, ở gốc repo) | ⚠️ **`prover.wasm` không nằm trong git** — build cần rustc 1.88.0 |
+| 6. Client/CLI | `src/cli.js`, `config.js` | [`pool/`](pool) (`protocol.mjs`, `local.mjs`, `view.mjs`, `keeper`, `relayer`, `cli.mjs`) + UI ở gốc repo [`apps/eth-pool/`](../apps/eth-pool) | ✅ module + CLI (`npx hcmtrail`) |
 | 7. Test/Deploy | `test/`, `migrations/` | [`test/`](test) (28 test JS + fixtures), [`audit/solidity/`](audit/solidity) (34 test Forge), `scripts/build-vault.mjs` | ✅; deploy thật chưa có |
 
 Khác biệt cốt lõi so với Tornado: Tornado commit **source circuit** và Verifier do snarkjs
@@ -37,7 +37,8 @@ contracts/
   vendor/nonos/  verifier MIT + chunk0..2.hex + spec/not-before (chương trình + vector)
   research/stark256/  FRI nghiên cứu (không dùng cho tiền thật)
 pool/         protocol · local · view · keeper · relayer · cli · release-policy · wasm · prover-wasm.rs
-apps/eth-pool/  proof-worker.mjs (Web Worker) + preview UI
+# (gốc repo, ngoài thư mục này)
+apps/eth-pool/  proof-worker.mjs (Web Worker, 18 dòng) + pool.mjs + index.html
 test/         *.test.mjs (28: pool, staking, token, relayer, clearing, 256-FRI, note-tree, cli) + fixtures/*.sol
 audit/        solidity/ (34 test Forge, 3 campaign) + CHECKLIST.md + medusa/echidna config
 docs/         AUDIT-SOLIDITY · HANDOFF-STARK · HANDOVER · ETH-POOL · ETH-FEE-STAKING · …
@@ -96,4 +97,5 @@ PROVER_BROWSER=1 CHROMIUM_LIBS=<dir chứa libnss3.so> npm run test:prover:brows
 [Luồng sáu chiều](docs/ETH-CLEARING.md) · [Runbook khoá note](docs/ETH-POOL.md) ·
 [Staking](docs/ETH-FEE-STAKING.md) · [Relayer + lô 20 địa chỉ](docs/ETH-RELAYER.md) ·
 [Verifier pins](docs/VAULTS.md) · [HCFR v2 nghiên cứu](docs/ETH-POOL-STARK256.md) ·
-[Bàn giao](docs/HANDOVER.md) · [Whitepaper](docs/WHITEPAPER.md)
+[Bàn giao](docs/HANDOVER.md) · [Cần gì để dựng mixer](docs/BUILD-A-MIXER.md) ·
+[Whitepaper](docs/WHITEPAPER.md)

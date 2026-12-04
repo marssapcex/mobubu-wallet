@@ -11,7 +11,7 @@ chưa viết**, và nghiệm thu bằng lệnh nào. Không có mục nào ở �
 | --- | --- | --- |
 | Hợp đồng | `contracts/ethereum/*.sol` (6 file sản phẩm), `contracts/vault/*.sol` (3) | ✅ |
 | Verifier + chương trình STARK | `contracts/vendor/nonos/**` (MIT), `spec/not-before/**` (161 KB, gồm proof thật) | ✅ |
-| Prover | `pool/prover-wasm.rs`, `pool/wasm.mjs`, `apps/eth-pool/proof-worker.mjs`, `scripts/build-pool-wasm.sh` | ⚠️ binary phải tự build |
+| Prover | `pool/prover-wasm.rs`, `pool/wasm.mjs`, `scripts/build-pool-wasm.sh`, worker ở gốc repo `apps/eth-pool/proof-worker.mjs` | ⚠️ binary phải tự build |
 | Client | `pool/protocol.mjs`, `local.mjs`, `view.mjs`, `keeper`, `relayer` | ✅ module, không CLI |
 | Test | `test/*.test.mjs` (22), `audit/solidity/*.t.sol` (34) | ✅ |
 | Tài liệu | `README.md`, `SECURITY.md`, `LICENSES.md`, `docs/*`, `audit/CHECKLIST.md` | ✅ |
@@ -79,4 +79,5 @@ withdraw **8.238.300 gas**, coverage **75/83 hàm · 513/586 dòng (87,5%)**.
 | Phát hiện → bản sửa → bài test | `audit/CHECKLIST.md` |
 | Chi tiết campaign + coverage | `docs/AUDIT-SOLIDITY.md` |
 | Ranh giới zk-STARK, việc còn lại | `docs/HANDOFF-STARK.md` |
+| Checklist đầy đủ để dựng mixer cross-chain PQ | `docs/BUILD-A-MIXER.md` |
 | License từng phần | `LICENSES.md` |
