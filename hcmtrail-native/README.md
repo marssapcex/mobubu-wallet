@@ -50,8 +50,8 @@ scripts/      build-vault.mjs (npm solc) · build-pool-wasm.sh (rustc 1.88.0) ·
 
 ```bash
 npm i
-npm run build:pool:legacy      # 41.003 B init+args · 24.422 B runtime · 8.843 B staking
-npm test                       # 39/39 (đã đo: ~100 s)
+npm run build:pool:legacy      # 40.957 B init+args · 24.504 B runtime · 8.731 B staking
+npm test                       # 41/41 (đã đo: ~150–190 s)
 npm run check:stark            # sha256 mọi pin + đối chiếu 37 word, không cần toolchain
 ```
 
@@ -84,17 +84,19 @@ PROVER_BROWSER=1 CHROMIUM_LIBS=<dir chứa libnss3.so> npm run test:prover:brows
 
 ## Trạng thái và giới hạn
 
-- Solidity: **34 test Forge + 39 test JS**, coverage 75/83 hàm / 513/586 dòng (87,5%).
+- Solidity: **34 test Forge + 41 test JS**, coverage 75/83 hàm / 513/586 dòng (87,5%).
 - Bảng rút: 3–30 ghế, mỗi bảng một mệnh giá; **6 ghế 1,1 ETH = 309.773 gas**,
   **30 ghế 0,1 ETH = 1.262.981 gas** trong một giao dịch. Một ví lấp được cả bảng —
   chain không phân biệt được với 6 người, nên UI chỉ hiện "ghế", không hiện "người"
-  ([docs/ETH-BOARD.md](docs/ETH-BOARD.md)). Bảng sống 6 giờ; vé chưa đủ tiền rời được ngay,
-  vé đã đủ tiền hoàn sau khi bảng hết hạn.
+  ([docs/ETH-BOARD.md](docs/ETH-BOARD.md)). Bảng một mình thì sống **1 tuần** rồi tự hoàn;
+  có **từ 2 ghế trở lên thì không hạn**, và ai cũng bấm rời được bất cứ lúc nào (ghế bị rút
+  khỏi hàng đợi, hạn đặt lại khi còn dưới 2 ghế).
 - Hồ sơ gas: `hash2` **153.790** gas, nạp **4,73 M**, reserve **5,00 M**, hoàn vé **4,52 M**,
   chi 3 ghế **190.875**, chi 30 ghế **1.262.981**. Thao tác người dùng bị chi phối bởi cây
-  Merkle 32 tầng chứ không phải verifier.
+  Merkle 32 tầng chứ không phải verifier. Join chắc chắn revert (trùng địa chỉ nhận) giờ tốn
+  **61.350** gas thay vì ~5 M: kiểm tra trước khi hash.
 - F-7 **đã sửa**: root chỉ sống 100 lần publish (giống Tornado), proof trên root cũ bị
-  `UnknownRoot`. Đổi lại runtime pool là **24.422 B**, chỉ còn **154 B** dưới trần EIP-170
+  `UnknownRoot`. Đổi lại runtime pool là **24.504 B**, chỉ còn **72 B** dưới trần EIP-170
   — mọi thay đổi tiếp theo phải đo lại kích thước trước khi thêm code.
 - zk-STARK: verifier + chương trình + vector đã ghim và kiểm bằng hash; prover phải tự build.
 - **Chưa có**: statement riêng cho HCMTrail (batch clearing + luật 9 bps), tối ưu gas

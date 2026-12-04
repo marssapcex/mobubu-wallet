@@ -15,10 +15,6 @@ const opts = { gasLimit: TX_GAS_CAP };
 const send = async (method, ...args) => (await method(...args, opts)).wait();
 const p = (n) => toBeHex(n, 32);
 const to = (n) => getAddress(toBeHex(n + 0xf0000n, 20));
-const release = async (vm, at) => {
-  await vm.provider.send('evm_setNextBlockTimestamp', [Number(at)]);
-  await vm.provider.send('evm_mine', []);
-};
 
 function mock(domain, initialRoot) {
   let n = 1000n;
@@ -190,7 +186,7 @@ test('test-only state machine: atomic 30-seat payout, exact live 18/26, partial 
   assert.equal((await pool.tickets(ticketId(domain, wide))).funded, MAX_PART + 1n);
 });
 
-test('one rejecting recipient rolls back every payment, then all expired slices can be re-shielded', { timeout: 60_000 }, async (t) => {
+test('one rejecting recipient rolls back every payment, then a full table still lets every seat leave', { timeout: 60_000 }, async (t) => {
   const vm = await deployEthPool({ fixtures: true, harness: true });
   t.after(vm.close);
   const { pool, staking } = vm;
@@ -217,16 +213,29 @@ test('one rejecting recipient rolls back every payment, then all expired slices 
   for (const [, , terms] of orders) assert.equal(await vm.provider.getBalance(terms.recipient), 0n);
   assert.equal(await vm.provider.getBalance(pool.target), quoteFee(total).net);
   assert.equal(await staking.fundedWei(), quoteFee(total).fee);
-  const { expiresAt } = await pool.getBatch(amount, 1n);
-  await release(vm, expiresAt);
-  await assert.rejects(pool.executeBatch.staticCall(amount, 1n), has('BatchNotReady'));
-  for (const [, s, terms, value, owner] of orders) {
+  // A full table never expires: the only way out is each seat leaving, and that
+  // must work while the table is live — no clock can be advanced to fake it.
+  const full = await pool.getBatch(amount, 1n);
+  assert.equal(full.count, 5n);
+  assert.equal(full.expiresAt, 2n ** 64n - 1n);
+  await assert.rejects(send(pool.executeBatch, amount, 1n)); // still the rejecting leg
+  for (const [index, [, s, terms, value, owner]] of orders.entries()) {
     const leaf = await pool.commitment(value, owner);
     const receipt = await send(pool.refundPart, terms, s.nullifiers[0]);
     const ev = receipt.logs.map((l) => pool.interface.parseLog(l)).find((x) => x?.name === 'Refunded');
     assert.equal(ev.args.leaf, leaf);
+    const after = await pool.getBatch(amount, 1n);
+    assert.equal(after.count, BigInt(4 - index));
+    // Two seats keep a table open forever; dropping to one restarts the clock.
+    if (after.count <= 1n) {
+      const now = BigInt((await vm.provider.getBlock('latest')).timestamp);
+      assert(after.expiresAt > now && after.expiresAt <= now + 604801n);
+    } else {
+      assert.equal(after.expiresAt, 2n ** 64n - 1n);
+    }
     await assert.rejects(pool.refundPart.staticCall(terms, s.nullifiers[0]), has('RefundUnavailable'));
   }
+  assert.equal((await pool.getBatch(amount, 1n)).count, 0n);
   assert.equal(await pool.reservedNative(), 0n);
   assert.equal(await pool.reservedRefundLeaves(), 0n);
   assert.equal(await pool.shieldedNative(), quoteFee(total).net);

@@ -9,6 +9,9 @@ import { MAX_TARGET, MIN_TARGET, need } from './protocol.mjs';
 export const DEFAULT_LADDER = ['0.05', '0.1', '0.25', '0.5', '1.1', '2'].map((eth) => parseEther(eth));
 
 const ETH = (wei) => `${Number(wei) / 1e18}`.replace(/\.?0+$/, '');
+/// A table that already holds two seats has no deadline (EthPoolState._stick).
+export const NEVER = 0xFFFFFFFFFFFFFFFFn;
+export const isUnlimited = (row) => BigInt(row.expiresAtRaw ?? row.expiresAt) === NEVER;
 
 /// Newest round per ladder amount. Paid and expired rounds stay out of the table.
 export function boardRows(state, amounts = DEFAULT_LADDER) {
@@ -24,6 +27,7 @@ export function boardRows(state, amounts = DEFAULT_LADDER) {
     const row = mine.reduce((a, b) => (b.round > a.round ? b : a));
     rows.push({
       ...row,
+      unlimited: isUnlimited(row),
       seatsLeft: Math.max(row.target - row.count, 0),
       status: row.paid ? 'paid'
         : row.status === 'ready' ? 'ready'
@@ -84,7 +88,7 @@ export async function settleBoard({ rows, send, report = () => {} }) {
 /// Tables that will close within `window` seconds: the wallet should tell the user to
 /// finish the proof now or expect a refund.
 export function expiringSoon(rows, now, window = 3600) {
-  return rows.filter((r) => r.status === 'open' && r.expiresAt - now <= window);
+  return rows.filter((r) => r.status === 'open' && !isUnlimited(r) && r.expiresAt - now <= window);
 }
 
 /// Give the money back. Works in two situations:
@@ -110,8 +114,9 @@ export function describe(rows) {
   const width = (s, n) => String(s).padEnd(n);
   const lines = [width('mệnh giá', 12) + width('người', 9) + width('còn', 6) + width('khoá', 14) + 'trạng thái'];
   for (const row of rank(rows)) {
+    const status = row.status === 'open' && row.unlimited ? 'open (không hạn)' : row.status;
     lines.push(width(`${ETH(row.amount)} ETH`, 12) + width(`${row.count}/${row.target}`, 9)
-      + width(row.seatsLeft, 6) + width(`${ETH(row.locked)} ETH`, 14) + row.status);
+      + width(row.seatsLeft, 6) + width(`${ETH(row.locked)} ETH`, 14) + status);
   }
   return lines.join('\n');
 }

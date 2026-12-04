@@ -31,10 +31,10 @@ abstract contract EthPoolState is NativeNoteDepositsCore {
     // one settlement under ~1.1M gas of payouts (30 x BATCH_RECEIVE_GAS).
     uint8 public constant MIN_TARGET = 3;
     uint8 public constant MAX_TARGET = 30;
-    // Short enough that "the table never filled" resolves in an evening, long enough
-    // for a browser proof (~6 min) plus a few blocks of waiting. After it, every slice
-    // can be refunded by its owner or by any keeper that was given the terms.
-    uint256 public constant BATCH_LIFETIME = 6 hours;
+    // Default deadline for a table that nobody joins. Once a second seat is taken the
+    // table stops expiring entirely (see _stick) and stays open until it fills or a
+    // participant leaves, so a small crowd is never forced out by a clock.
+    uint256 public constant BATCH_LIFETIME = 1 weeks;
     uint256 public constant BATCH_RECEIVE_GAS = 35_000;
     uint256 public constant TIME_GRID = 600;
     bytes32 private constant BATCH_TAG = keccak256("hcmtrail.eth-pool.reserve.v3");
@@ -171,6 +171,9 @@ abstract contract EthPoolState is NativeNoteDepositsCore {
         bytes32 id = ticketId(terms);
         Ticket storage t = tickets[id];
         if (value == 0 || value > terms.amount - t.funded) revert InvalidAmount();
+        // Refuse a join that this very slice would complete into a duplicate seat before
+        // paying ~5M gas for the two Merkle insertions below.
+        if (b.queuedRecipient[terms.recipient] && value + t.funded == terms.amount) revert InvalidBatch();
         bytes32 refundLeaf = commitment(value, refundOwner);
         _reserveSpend(proof, spend, id, value, refundOwner);
         refunds[spend.nullifiers[0]] = Refund(id, refundLeaf, value);
@@ -178,11 +181,14 @@ abstract contract EthPoolState is NativeNoteDepositsCore {
         t.funded += value;
         ++t.parts;
         if (t.funded == terms.amount) {
-            if (b.queuedRecipient[terms.recipient]) revert InvalidBatch();
+            // A duplicate recipient was already rejected above, before the hashing.
             b.queuedRecipient[terms.recipient] = true;
             t.recipient = terms.recipient;
             b.entries.push(id);
             emit TicketQueued(terms.amount, terms.round, id);
+            // Two seats is a crowd: from here the table has no deadline and only the
+            // participants (or a full house) can close it.
+            if (b.entries.length == 2) b.expiresAt = type(uint64).max;
             if (b.entries.length == b.target) emit BatchFilled(terms.amount, terms.round);
         }
         emit PartReserved(id, spend.nullifiers[0], value, refundLeaf);
@@ -221,19 +227,38 @@ abstract contract EthPoolState is NativeNoteDepositsCore {
         Refund memory r = refunds[nullifier];
         if (r.value == 0 || r.ticket != ticketId(terms)) revert RefundUnavailable();
         Batch storage b = batches[terms.amount][terms.round];
-        bool queued = tickets[r.ticket].funded == terms.amount;
-        if (b.paid ? queued : queued && block.timestamp < b.expiresAt) revert RefundUnavailable();
+        Ticket storage t = tickets[r.ticket];
+        bool queued = t.funded == terms.amount;
+        if (b.paid && queued) revert RefundUnavailable();
+        // A queued seat may leave at any time: the table gives it back and, if it was
+        // holding the crowd together, the clock restarts from now.
+        if (queued) _unqueue(b, r.ticket, t.recipient);
         delete refunds[nullifier];
         --reservedRefundLeaves;
         reservedNative -= r.value;
         // Keep the ticket's own tally honest: without this, leaving a table and then
         // rejoining would let a ticket be "full" while holding less escrow than amount.
-        Ticket storage t = tickets[r.ticket];
         t.funded -= r.value;
         --t.parts;
         shieldedNative += r.value;
         uint64 at = _append(r.leaf, bytes32(0), false);
         emit Refunded(nullifier, r.leaf, at, r.value);
+    }
+
+    /// Remove a ticket from the queue. Swap-and-pop keeps `entries` dense; the loop is
+    /// bounded by MAX_TARGET (30) and only runs when somebody leaves a live table.
+    function _unqueue(Batch storage b, bytes32 id, address recipient) private {
+        uint256 n = b.entries.length;
+        for (uint256 i; i < n; ++i) {
+            if (b.entries[i] != id) continue;
+            b.entries[i] = b.entries[n - 1];
+            b.entries.pop();
+            delete b.queuedRecipient[recipient];
+            if (b.expiresAt == type(uint64).max && b.entries.length < 2) {
+                b.expiresAt = uint64(block.timestamp + BATCH_LIFETIME);
+            }
+            return;
+        }
     }
 
     function _openOrJoin(BatchTerms calldata terms) private returns (Batch storage b) {

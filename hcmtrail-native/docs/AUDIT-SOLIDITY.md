@@ -184,11 +184,60 @@ vẫn không thành ghế.
 Mức: Cao nếu mở đường rời bảng mà không sửa; ở bản trước (chỉ hoàn sau hết hạn) hậu quả bị
 che bởi việc bảng hết hạn không bao giờ chi được.
 
-### F-11 (Thiết kế) — vé đã đủ tiền không rời được bảng còn sống
+### F-11 (Thiết kế) — ghế đã xếp hàng giờ rời được ngay — **ĐÃ ĐỔI THIẾT KẾ**
 
-`entries` giữ ticket id đã vào hàng đợi; rút một vé khỏi đó sẽ làm lệch `count` và
-`reservedNative`. Vì vậy chỉ vé **chưa đủ tiền** mới rời được ngay, còn vé đủ tiền phải chờ
-hết hạn (6 giờ). Đánh đổi có chủ ý, ghi trong `docs/ETH-BOARD.md` mục B-7.
+Bản trước: vé đã đủ tiền không rời được vì `entries` là mảng id đã xếp hàng; rút ra sẽ làm
+lệch `count`, `reservedNative` và `reservedRefundLeaves`.
+
+Bản này: `_unqueue` rút bằng **swap-and-pop**, xoá `queuedRecipient[recipient]`, và nếu bảng
+rơi xuống dưới 2 ghế thì đặt lại hạn 1 tuần. Vòng lặp bị chặn bởi `MAX_TARGET = 30`, chỉ chạy
+khi có người rời. Ba hệ quả đều có test:
+
+- `the queue really dropped one seat` + bảng hiện lại `open` (đếm từ `getBatch`, không từ log);
+- `rời bảng đã đầy` → bảng về `open`, `executeBatch` revert `BatchNotReady`;
+- `dùng lại được địa chỉ nhận đã rời` (vì `queuedRecipient` đã xoá).
+
+### F-12 (Trung bình) — view đếm ghế từ log bị cũ sau khi có người rời — **ĐÃ SỬA**
+
+`readPool` dựng `count` bằng cách đếm `TicketQueued`. Từ khi ghế rời được, log không còn phản
+ánh số ghế thật, và `expiresAt` cũng đổi (ghế thứ hai bỏ hạn, rời xuống 1 ghế đặt lại hạn).
+Hậu quả nếu để nguyên: UI/relayer thấy bảng "đủ" trong khi hợp đồng chưa đủ, hoặc ngược lại.
+
+Sửa: với mọi bảng chưa chi, `readPool` đọc thẳng `getBatch(amount, round)` để lấy
+`expiresAt/target/count` (giữ thêm `expiresAtRaw` vì sentinel `2^64-1` không sống sót qua
+`Number()`). Test: `leaving a full table puts it back on the board`.
+
+### O-1 (Tối ưu) — join chắc chắn revert vẫn tốn ~5 M gas để hash cây — **ĐÃ SỬA**
+
+`reserve` kiểm tra trùng `recipient` **sau** khi `_consume` đã chèn hai lá cây. Một lệnh
+join trùng địa chỉ nhận tốn ~5.000.000 gas rồi revert. Nay kiểm tra trước:
+`if (b.queuedRecipient[terms.recipient] && value + t.funded == terms.amount) revert InvalidBatch();`
+→ đo được **61.350 gas**, rẻ hơn ~80 lần. Đồng thời bỏ được biểu thức kiểm tra trùng ở nhánh
+sau (không còn chạm tới), tiết kiệm cả bytecode.
+
+### O-2 (Tối ưu) — hai profile optimizer: pool `runs: 1`, engine STARK `runs: 200`
+
+Pool runtime ở `runs: 200` là **24.820 B**, vượt trần EIP-170 (24.576). Hạ `runs` xuống 1 cho
+pool còn **24.504 B**. Nhưng hạ cho *tất cả* thì bytecode của prepare/walk/evaluator/Poseidon
+đổi, trong khi `NativeStark` và `EthPoolState` ghim **hash bytecode** của chúng bằng literal —
+đúng như thiết kế, deploy revert `WrongStarkCode`/`WrongPoseidonCode`. Vì vậy build tách hai
+lần gọi solc:
+
+| Nhóm | `runs` | Vì sao |
+|---|---|---|
+| prepare, walk, evaluator, chunk, Poseidon | 200 | giữ nguyên bytecode đã đo gas và đã ghim hash; engine nhập khẩu không bị biên dịch lại theo profile khác |
+| `EthShieldedPool` (+ staking, token, fixture) | 1 | chỉ nhóm này cần vừa EIP-170 |
+
+Pin là literal nên hai profile không trộn vào một hợp đồng. Đổi lại: mỗi lần build tốn thêm
+~3 s (một lượt solc nữa cho nhóm pin), và test đầy đủ ~190 s thay vì ~110 s.
+
+Chốt an toàn mới trong `scripts/build-vault.mjs`: `enforcePins` đọc **mọi** literal 32 byte
+trong `NativeStark.sol` và `EthPoolState.sol` (trừ `STARK_IMAGE`/`STARK_PARAMS`) và bắt buộc
+mỗi literal phải bằng code hash của một helper vừa biên dịch (kèm hash ba chunk). Đổi
+optimizer/profile mà quên ghim lại thì build **fail ngay** với thông báo đọc được, thay vì
+revert `WrongStarkCode` khó hiểu trong một test nào đó.
+
+Mọi thay đổi hợp đồng sau này **phải** chạy `npm run build:pool:legacy` trước khi commit.
 
 ### F-8 (Thông tin) — chi lô là all-or-nothing với 35.000 gas mỗi người nhận
 
@@ -374,6 +423,6 @@ pool này đo **8,24 M** — chênh ~2,1×, là việc tối ưu thật chứ kh
 
 Xem `audit/README.md` (lệnh, seed, cấu hình) và `audit/CHECKLIST.md` (map phát hiện →
 bản sửa → bài test, bảng phủ, điều kiện merge). Seed fuzz mặc định `0x4a554e4532303236`,
-chain ID 31337, solc 0.8.24 (Paris), optimizer 200. Chiến dịch stateful đầy đủ dùng
+chain ID 31337, solc 0.8.24 (Paris), optimizer 200 cho engine STARK / 1 cho pool. Chiến dịch stateful đầy đủ dùng
 `FOUNDRY_PROFILE=stateful` (512 × 128, `fail_on_revert = false`) vì mục tiêu dùng chung
 với Medusa/Echidna phơi cả hợp đồng thật, nơi lời gọi ngẫu nhiên revert theo thiết kế.

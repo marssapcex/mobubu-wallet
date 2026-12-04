@@ -97,7 +97,7 @@ test('leaving a table early is allowed, and the ticket tally shrinks with it', {
   await invariants(vm);
 });
 
-test('a table that never fills can be refunded after expiry, slice by slice', { timeout: 180_000 }, async (t) => {
+test('a table nobody joins expires after a week and can be refunded', { timeout: 180_000 }, async (t) => {
   const vm = await deployEthPool({ fixtures: true, harness: true, vmOptions: { balance: parseEther('500') } });
   t.after(vm.close);
   const { pool, staking } = vm;
@@ -106,8 +106,9 @@ test('a table that never fills can be refunded after expiry, slice by slice', { 
   const current = () => readPool(pool, vm.provider, vm.fromBlock);
   await deposit(vm, '3');
   const w = wallet(domain, (await current()).root);
+  // One seat only: nobody joined, so the default one-week deadline still applies.
   const seats = [];
-  for (const who of [41n, 42n]) {
+  for (const who of [41n]) {
     const terms = termsOf(planJoin(boardRows(await current(), [amount]), { amount, target: 3, recipient: to(who), salt: p(who) }));
     const args = w.join(terms, amount);
     await send(pool.reserve, ...args);
@@ -115,8 +116,10 @@ test('a table that never fills can be refunded after expiry, slice by slice', { 
   }
   const before = await current();
   const row = boardRows(before, [amount])[0];
-  assert.equal(row.count, 2);
+  assert.equal(row.count, 1);
   assert.equal(row.status, 'open');
+  assert.equal(row.unlimited, false, 'a lone seat keeps the one-week deadline');
+  assert.ok(row.expiresAt - before.timestamp > 6 * 24 * 3600, 'deadline is about a week away');
   assert.equal(expiringSoon(boardRows(before, [amount]), before.timestamp, 3600).length, 0);
 
   const { expiresAt } = await pool.getBatch(amount, 1n);
@@ -125,6 +128,7 @@ test('a table that never fills can be refunded after expiry, slice by slice', { 
   // A live table refuses to hand back a queued seat; an expired one does not.
   await assert.rejects(pool.executeBatch.staticCall(amount, 1n), has('BatchNotReady'));
 
+  assert.equal((await pool.getBatch(amount, 1n)).expiresAt, BigInt(row.expiresAt));
   const leaves = await pool.leafCount();
   for (const { terms, args } of seats) {
     const receipts = await leaveTable({ terms, nullifiers: [args[1].nullifiers[0]], send: (name, a) => send(pool[name], ...a) });
@@ -133,12 +137,13 @@ test('a table that never fills can be refunded after expiry, slice by slice', { 
   const after = await invariants(vm);
   assert.equal(after.reserved, 0n, 'every wei came back out of escrow');
   assert.equal(await pool.reservedRefundLeaves(), 0n);
-  assert.equal(await pool.leafCount(), leaves + 2n, 'each refund opens one note leaf');
+  assert.equal(await pool.leafCount(), leaves + 1n, 'the refund opens one note leaf');
   // The fee pot never moved: a refund is not a second fee event.
   assert.equal(await staking.fundedWei(), quoteFee(parseEther('3')).fee, 'only the deposit paid a fee');
+  assert.equal(await pool.reservedNative(), 0n);
 });
 
-test('a queued seat cannot be pulled out of a live table', { timeout: 120_000 }, async (t) => {
+test('a queued seat can leave a live table, and the table reopens for others', { timeout: 120_000 }, async (t) => {
   const vm = await deployEthPool({ fixtures: true, harness: true, vmOptions: { balance: parseEther('500') } });
   t.after(vm.close);
   const { pool } = vm;
@@ -148,11 +153,31 @@ test('a queued seat cannot be pulled out of a live table', { timeout: 120_000 },
   await deposit(vm, '3');
   const w = wallet(domain, (await current()).root);
   const terms = termsOf(planJoin(boardRows(await current(), [amount]), { amount, target: 3, recipient: to(51n), salt: p(51n) }));
-  const args = w.join(terms, amount);
-  await send(pool.reserve, ...args);
-  assert.equal((await pool.getBatch(amount, 1n)).count, 1n);
-  // Queued in a live table: the seat is a commitment until the table closes.
-  await assert.rejects(pool.refundPart.staticCall(terms, args[1].nullifiers[0]), has('RefundUnavailable'));
+  const second = termsOf({ ...terms, recipient: to(52n), salt: p(52n) });
+  const firstArgs = w.join(terms, amount);
+  await send(pool.reserve, ...firstArgs);
+  const secondArgs = w.join(second, amount);
+  await send(pool.reserve, ...secondArgs);
+  assert.equal((await pool.getBatch(amount, 1n)).count, 2n);
+  // Two seats: the table stops expiring. Nobody is trapped, because leaving is allowed.
+  const sticky = (await pool.getBatch(amount, 1n)).expiresAt;
+  assert.equal(sticky, 0xFFFFFFFFFFFFFFFFn, 'from the second seat the table has no deadline');
+
+  const left = await leaveTable({ terms, nullifiers: [firstArgs[1].nullifiers[0]],
+    send: (name, a) => send(pool[name], ...a) });
+  assert.equal(left.length, 1);
+  const after = await pool.getBatch(amount, 1n);
+  assert.equal(after[2], 1n, 'the queue really dropped one seat');
+  // With one seat left the clock restarts, so a lone survivor is never stuck.
+  assert.ok(after[0] < 0xFFFFFFFFFFFFFFFFn);
+  assert.ok(Number(after[0]) - (await current()).timestamp > 6 * 24 * 3600);
+  const rows = boardRows(await current(), [amount]);
+  assert.equal(rows[0].count, 1);
+  assert.equal(rows[0].status, 'open');
+  // The freed recipient name can be used again, and the table can be refilled.
+  const refill = termsOf({ ...second, recipient: to(51n), salt: p(53n) });
+  await send(pool.reserve, ...w.join(refill, amount));
+  assert.equal((await pool.getBatch(amount, 1n)).count, 2n);
   await invariants(vm);
 });
 
@@ -176,10 +201,15 @@ test('replay, duplicate seats and stale roots are all refused', { timeout: 120_0
   const otherTerms = termsOf({ ...terms, recipient: to(66n), salt: p(66n) });
   const otherProof = w.proof(args[1], reservationLeg(domain, otherTerms, amount, args[4]));
   await assert.rejects(pool.reserve.staticCall(otherProof, args[1], otherTerms, amount, args[4]), has('AlreadySpent'));
-  // Same recipient, second seat in the same table.
+  // Same recipient, second seat in the same table. The pool rejects it *before* the two
+  // Merkle insertions, so a doomed join must be cheap: compare with a real 5M-gas reserve.
   const twin = termsOf({ ...terms, salt: p(62n) });
   const twinArgs = w.join(twin, amount);
   await assert.rejects(pool.reserve.staticCall(...twinArgs), has('InvalidBatch'));
+  const doomed = await send(pool.reserve, ...twinArgs).then(() => { throw new Error('must revert'); }, (error) => error);
+  assert.ok(doomed.receipt, 'a mined revert still carries a receipt');
+  assert.ok(doomed.receipt.gasUsed < 100_000n, `doomed join cost ${doomed.receipt.gasUsed} gas`);
+  t.diagnostic(`doomed duplicate join: ${doomed.receipt.gasUsed} gas instead of ~5,000,000`);
   // Wrong amount / round / target for the live table.
   for (const bad of [{ ...terms, round: 2n }, { ...terms, target: 4 }, { ...terms, salt: p(63n) }]) {
     await assert.rejects(pool.reserve.staticCall(...w.join(bad, amount)), has('InvalidBatch'));
@@ -224,15 +254,86 @@ test('a recipient that refuses ETH blocks the whole table, and everyone can stil
   assert.equal((await pool.getBatch(amount, 1n)).paid, false);
   for (const address of [to(71n), to(72n)]) assert.equal(await vm.provider.getBalance(address), 0n);
 
-  // Time passes; the table expires and each seat goes back to a note.
-  const { expiresAt } = await pool.getBatch(amount, 1n);
-  await release(vm, expiresAt);
+  // The full table has no deadline, so waiting is not the way out: each seat leaves.
+  assert.equal((await pool.getBatch(amount, 1n)).expiresAt, 0xFFFFFFFFFFFFFFFFn);
   for (const { terms, args } of seats) {
     await leaveTable({ terms, nullifiers: [args[1].nullifiers[0]], send: (name, a) => send(pool[name], ...a) });
   }
   const after = await invariants(vm);
   assert.equal(after.reserved, 0n);
   assert.equal(await pool.reservedRefundLeaves(), 0n);
+});
+
+test('one wallet takes four of seven seats with four fresh addresses, then the table pays', { timeout: 180_000 }, async (t) => {
+  const vm = await deployEthPool({ fixtures: true, harness: true, vmOptions: { balance: parseEther('500') } });
+  t.after(vm.close);
+  const { pool } = vm;
+  const amount = parseEther('1');
+  const { net } = quoteFee(amount);
+  const domain = await pool.domain();
+  const current = () => readPool(pool, vm.provider, vm.fromBlock);
+  await deposit(vm, '9'); // 5 ETH for the whale plus 3 ETH that already sit in the pool
+
+  // Three people are already waiting in a seven-seat table.
+  const early = [...Array(3)].map((_, i) => to(BigInt(500 + i)));
+  const w = wallet(domain, (await current()).root);
+  for (const [i, recipient] of early.entries()) {
+    const plan = planJoin(boardRows(await current(), [amount]), { amount, target: 7, recipient, salt: p(BigInt(510 + i)) });
+    await send(pool.reserve, ...w.join(termsOf(plan), amount));
+  }
+  assert.equal(boardRows(await current(), [amount])[0].count, 3);
+  assert.equal(boardRows(await current(), [amount])[0].unlimited, true, 'three seats: no deadline');
+
+  // The whale sees 3/7, funds 5 ETH of notes and takes four seats, one fresh address each.
+  const whale = [...Array(4)].map((_, i) => to(BigInt(600 + i)));
+  for (const [i, recipient] of whale.entries()) {
+    const rows = boardRows(await current(), [amount]);
+    assert.equal(rows[0].seatsLeft, 7 - 3 - i, 'each join takes exactly one seat');
+    const plan = planJoin(rows, { amount, target: 7, recipient, salt: p(BigInt(610 + i)) });
+    await send(pool.reserve, ...w.join(termsOf(plan), amount));
+  }
+  const rows = boardRows(await current(), [amount]);
+  assert.equal(rows[0].count, 7);
+  assert.equal(rows[0].status, 'ready');
+  assert.equal(await pool.reservedNative(), amount * 7n);
+
+  await settleBoard({ rows, send: (name, args) => send(pool[name], ...args) });
+  for (const recipient of [...early, ...whale]) {
+    assert.equal(await vm.provider.getBalance(recipient), net, 'every seat, same net');
+  }
+  await invariants(vm);
+});
+
+test('leaving a full table puts it back on the board', { timeout: 180_000 }, async (t) => {
+  const vm = await deployEthPool({ fixtures: true, harness: true, vmOptions: { balance: parseEther('500') } });
+  t.after(vm.close);
+  const { pool } = vm;
+  const amount = parseEther('0.5');
+  const domain = await pool.domain();
+  const current = () => readPool(pool, vm.provider, vm.fromBlock);
+  await deposit(vm, '3');
+  const w = wallet(domain, (await current()).root);
+  const seats = [];
+  for (const [i, who] of [91n, 92n, 93n].entries()) {
+    const terms = termsOf(planJoin(boardRows(await current(), [amount]), { amount, target: 3, recipient: to(who), salt: p(BigInt(90 + i)) }));
+    const args = w.join(terms, amount);
+    await send(pool.reserve, ...args);
+    seats.push({ terms, args });
+  }
+  assert.equal(boardRows(await current(), [amount])[0].status, 'ready');
+  // One seat leaves a full table: it is no longer settleable and shows as open again.
+  await leaveTable({ terms: seats[0].terms, nullifiers: [seats[0].args[1].nullifiers[0]],
+    send: (name, a) => send(pool[name], ...a) });
+  const rows = boardRows(await current(), [amount]);
+  assert.equal(rows[0].count, 2);
+  assert.equal(rows[0].status, 'open');
+  assert.equal(rows[0].seatsLeft, 1);
+  await assert.rejects(pool.executeBatch.staticCall(amount, 1n), has('BatchNotReady'));
+  // Refilling the freed seat makes it settleable again for the two who stayed.
+  const refill = termsOf({ ...seats[0].terms, recipient: to(94n), salt: p(94n) });
+  await send(pool.reserve, ...w.join(refill, amount));
+  assert.equal(boardRows(await current(), [amount])[0].status, 'ready');
+  await invariants(vm);
 });
 
 test('gas stays inside the bounds the board relies on', { timeout: 180_000 }, async (t) => {

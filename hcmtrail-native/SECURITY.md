@@ -16,7 +16,7 @@ statement riêng của HCMTrail.
 | Stateful trên bản đã sửa F-1 | 6 bất biến × 512 × 128 = 393.216 lời gọi PASS | `FOUNDRY_PROFILE=stateful` |
 | Cross-lane (khoá/chi/huỷ/hoàn, retry, làn sai, gói giả) | 9 kịch bản PASS | `audit/solidity/NetworkScenarios.t.sol` |
 | Reorg/replay (bài học THORChain 31/10) | 5 kịch bản PASS | `audit/solidity/ReorgScenarios.t.sol` |
-| JS client + keeper + relayer + CLI + bảng rút | 39 test PASS | `npm test` |
+| JS client + keeper + relayer + CLI + bảng rút | 41 test PASS | `npm test` |
 | Proof thật qua verifier thật | 1 proof 95.656 B, withdraw 8,24 M gas | `npm run test:pool:key` |
 | Prover trong trình duyệt thật | 1 proof 95.656 B / 343,8 s (Chromium 131) | `npm run test:prover:browser` |
 | Pin của zk-STARK | sha256 + image/params khớp upstream | `npm run check:stark` |
@@ -28,6 +28,8 @@ statement riêng của HCMTrail.
 | --- | --- | --- |
 | F-3 | Thấp (thiết kế) | Khoá note cross-lane không có hạn hoàn theo thời gian; chỉ có `retryAcross`. Cần keeper + theo dõi `outboundNative`. |
 | ~~F-10~~ | Đã sửa | `refundPart` từng không trừ `funded`/`parts` của vé ⇒ rời bảng rồi vào lại tạo vé "đủ" nhưng thiếu escrow. Đã sửa + test. |
+| ~~F-11~~ | Đã đổi thiết kế | Ghế đã xếp hàng giờ rời được ngay (`_unqueue`), hạn bảng đặt lại khi còn dưới 2 ghế. |
+| ~~F-12~~ | Đã sửa | View đếm ghế theo log bị cũ sau khi có người rời → đọc `getBatch` cho bảng chưa chi. |
 | ~~F-7~~ | Đã sửa | Root chỉ sống trong cửa sổ 100 lần publish (`NativeNoteTree.isKnownRoot`); proof trên root cũ ⇒ `UnknownRoot`. Test: `test/note-tree.test.mjs`. |
 | F-9 | Thông tin | Proof không có `notAfter`: tx kẹt mempool qua reorg vẫn hợp lệ vô hạn (vẫn một lần dùng). |
 | F-2 | Thấp | Vé 1 wei chỉ ràng buộc 223 bit. |

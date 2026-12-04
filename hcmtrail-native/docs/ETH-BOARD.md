@@ -13,7 +13,10 @@ chậm hay tốn hơn người khác.
 | Một bảng mở cho mỗi mệnh giá tại một thời điểm; `round` tăng dần | `latestRound[amount]` |
 | Mỗi ghế = một vé đủ tiền (`ticket.funded == amount`); vé có thể ghép nhiều proof | `reserve` |
 | Trong cùng bảng, một địa chỉ nhận không được xuất hiện hai lần | `Batch.queuedRecipient` |
-| Bảng sống **6 giờ**, hết hạn thì từng phần hoàn về note | `Batch.expiresAt`, `refundPart` |
+| Bảng **một mình thì sống 1 tuần**, hết hạn là hoàn được | `Batch.expiresAt`, `refundPart` |
+| Có **từ 2 ghế trở lên thì bảng không còn hạn** | `reserve`: ghế thứ hai đặt `expiresAt = 2^64-1` |
+| Ghế rời bảng bất cứ lúc nào, kể cả khi đã xếp hàng | `refundPart` → `_unqueue` (swap-and-pop) |
+| Rời xuống còn 1 ghế thì bảng lại có hạn 1 tuần | `_unqueue` khôi phục `expiresAt` |
 | Chi trả không cần quyền: ai cũng gọi được | `executeBatch` |
 | Một người nhận từ chối ETH → **cả bảng** revert (F-8) | `PayoutFailed(i)` |
 
@@ -72,19 +75,29 @@ tính chất của hệ thống, không phải lỗi. Hệ quả:
 - Vì lý do đó, mệnh giá cố định (0,05 / 0,1 / 0,25 / 0,5 / 1,1 / 2 ETH — `DEFAULT_LADDER`)
   quan trọng hơn số ghế: nó gộp những người thật vào cùng một hình dạng giao dịch.
 
+## Hạn của bảng
+
+| Trạng thái | Hạn | Vì sao |
+| --- | --- | --- |
+| 1 ghế (chưa ai vào cùng) | **1 tuần** kể từ lúc mở | để người nạp không bị treo tiền mãi khi không có ai |
+| từ 2 ghế trở lên | **không hạn** (`expiresAt = 2^64-1`) | có người cùng bảng nghĩa là bảng đáng chờ; muốn ra thì tự bấm rời |
+| rời xuống còn 1 ghế | lại **1 tuần** tính từ lúc rời | người còn lại không bị treo vĩnh viễn |
+| đã đủ ghế | không hạn, chỉ chờ relayer chi | chi là permissionless |
+
 ## Rời bảng và hoàn tiền
 
-Ba đường ra, tất cả đều trả về **note riêng** (không trả ETH công khai):
+Mọi đường ra đều trả về **note riêng** (không trả ETH công khai):
 
 | Tình huống | Điều kiện | Ai gọi được |
 | --- | --- | --- |
-| Vé **chưa đủ tiền** (chưa vào hàng đợi) | bất cứ lúc nào — rời bảng sớm | chủ vé, hoặc keeper có `terms` |
-| Bảng **hết hạn 6 giờ** mà không đủ người | sau `expiresAt`, mọi vé | chủ vé, hoặc keeper có `terms` |
-| Bảng đã chi nhưng vé của bạn chưa đủ tiền | sau khi chi | chủ vé |
+| Vé **chưa đủ tiền** | bất cứ lúc nào | chủ vé, hoặc keeper có `terms` |
+| Vé **đã đủ tiền** trong bảng còn sống | bất cứ lúc nào — ghế bị rút khỏi `entries` | chủ vé, hoặc keeper có `terms` |
+| Bảng hết hạn (chỉ còn 1 ghế) | sau `expiresAt` | chủ vé, hoặc keeper có `terms` |
+| Bảng đã chi nhưng vé chưa đủ tiền | sau khi chi | chủ vé |
 
-**Không** rời được: vé đã đủ tiền và bảng còn sống — vé đó đã chiếm một ghế trong hàng đợi
-`entries`, rút ra sẽ làm lệch sổ của lần chi. Đây là đánh đổi có chủ ý: ghế là một cam kết
-trong tối đa 6 giờ.
+Rút một ghế đã xếp hàng dùng swap-and-pop trên `entries`, xoá `queuedRecipient` của người
+đó và — nếu bảng rơi xuống dưới 2 ghế — đặt lại hạn 1 tuần. Toàn bộ nằm trong
+`EthPoolState._unqueue`, đã có test cho cả ba hệ quả (đếm ghế, hạn, dùng lại địa chỉ nhận).
 
 Rời bảng cũng **giảm chính con số `funded` của vé** (`EthPoolState.refundPart`). Nếu thiếu
 bước này, người dùng có thể rời rồi vào lại và tạo ra một vé "đủ tiền" trong khi escrow
@@ -111,6 +124,7 @@ giấu: không có cách nào để một relayer tự nghĩ ra `terms` từ log
 | `refundPart` (1 lá) | 4.515.156 | cây chiếm gần hết |
 | `executeBatch` 3 ghế | 190.875 | rẻ: chỉ chuyển ETH + kế toán |
 | `executeBatch` 30 ghế | 1.262.981 | ~42k/ghế |
+| Join trùng địa chỉ nhận (bị từ chối sớm) | **61.350** | trước đây ~5.000.000 vì đã hash cây xong mới revert |
 
 Kết luận để tối ưu tiếp: thao tác của **người dùng** bị chi phối bởi hash cây Merkle, không
 phải bởi verifier; còn **chi trả bảng** thì rẻ. Muốn giảm nữa phải giảm số hash mỗi thao tác
@@ -127,5 +141,6 @@ và ghim STARK.
 | B-4 | Bảng hết hạn sau 1 ngày | Ai không đủ người thì hoàn về note, mất gas chứ không mất tiền |
 | B-5 | Proof của mỗi ghế phải dựng trên root còn trong cửa sổ 100 root (F-7) | Ví phải đọc `currentRoot()` lúc bắt đầu sinh proof |
 | B-6 | Hoàn hộ người khác cần biết `terms` của họ | `ticketId` dựng từ `terms`; keeper chỉ quét được vé mình được cấp |
-| B-7 | Vé đã đủ tiền không rời được bảng còn sống | Ghế là cam kết tối đa 6 giờ; hết hạn thì hoàn |
-| B-8 | Hoàn tiền tốn ~4,5 M gas (một lá cây) | Rời bảng không rẻ; đó là lý do bảng chỉ sống 6 giờ chứ không phải 1 ngày |
+| B-7 | ~~Vé đã đủ tiền không rời được~~ **đã bỏ** | Ghế đã xếp hàng giờ rời được ngay (`_unqueue`) |
+| B-8 | Hoàn tiền tốn ~4,5 M gas (một lá cây) | Rời bảng không rẻ; chấp nhận vì an toàn hơn là treo tiền |
+| B-9 | Bảng từ 2 ghế không bao giờ tự hết hạn | Nếu cả hai biến mất, tiền nằm trong escrow tới khi một người quay lại rời bảng; không ai khác rời hộ được nếu không có `terms` (B-6) |

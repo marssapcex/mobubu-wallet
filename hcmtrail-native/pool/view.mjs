@@ -33,6 +33,14 @@ export async function readPool(pool, provider, fromBlock, { snapshot = false } =
     }
   }
   if (snapshot && BigInt(leaves.length) !== leafCount) throw new Error('Incomplete public tree snapshot');
+  // Logs only say how a table started. Seat count and deadline move afterwards (a seat
+  // can leave, and the deadline is dropped once two seats exist), so the authoritative
+  // values come from the contract itself for every table that is not settled yet.
+  await Promise.all([...rounds.values()].filter((row) => !row.paid).map(async (row) => {
+    const [expiresAt, target, count] = await pool.getBatch(row.amount, row.round, { blockTag });
+    // Keep the raw uint64 too: the "no deadline" sentinel does not survive Number().
+    Object.assign(row, { expiresAt: Number(expiresAt), expiresAtRaw: expiresAt, target: Number(target), count: Number(count) });
+  }));
   const rows = [...rounds.values()].map((row) => ({ ...row, missing: row.target - row.count,
     status: row.paid ? 'paid' : row.expiresAt <= block.timestamp ? 'expired' : row.target === row.count ? 'ready' : 'waiting' }));
   const batches = rows.filter((row) => row.status === 'waiting' || row.status === 'ready')

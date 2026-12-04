@@ -22,8 +22,8 @@ chưa viết**, và nghiệm thu bằng lệnh nào. Không có mục nào ở �
 ```bash
 cd hcmtrail-native
 npm i                            # 1
-npm run build:pool:legacy        # 2 → 41.003 / 24.422 / 8.843 B (runtime còn 154 B dưới trần EIP-170)
-npm test                         # 3 → 39/39 (đo được ~100 s)
+npm run build:pool:legacy        # 2 → 40.957 / 24.504 / 8.731 B (runtime còn 72 B dưới trần EIP-170)
+npm test                         # 3 → 41/41 (đo được ~150–190 s)
 npm run check:stark              # 4 → toàn bộ pin KHỚP
 node -e 'console.log(require("./contracts/vendor/nonos/spec/not-before/transfer-eth-shape1/publics.json").publics.length)'  # 5 → 37
 sha256sum contracts/vendor/nonos/chunk*.hex | cut -c1-16        # 6 → 7097bd97… cf67feac… 599369fe…
