@@ -68,6 +68,9 @@ test('help and unknown commands use the documented exit codes', () => {
   assert.match(bogus.stderr, /không có lệnh "bogus"/);
   assert.match(bogus.stderr, /hcmtrail quote/, 'usage errors reprint the help');
 
+  assert.equal(run('board').status, 2, 'board needs --rpc');
+  assert.match(run('board').stderr, /thiếu --rpc/);
+  assert.match(run('seats').stdout, /3\.\.30 người/);
   assert.equal(run('note', '--amount', '0.02').status, 2, 'missing --chain-id');
   assert.equal(run('note', '--amount', '0.02', '--chain-id', '1', '--pool', '0x12').status, 2);
 });

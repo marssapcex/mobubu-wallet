@@ -6,8 +6,8 @@ export const ETH = Object.freeze({ assetId: 0n, decimals: 18 });
 export const MIN_DEPOSIT = parseEther('0.01');
 export const MAX_PART = STARK_NOTE_LIMIT;
 export const U256 = (1n << 256n) - 1n;
-export const MAX_TARGET = 100;
-export const MIN_TARGET = 5;
+export const MAX_TARGET = 30;
+export const MIN_TARGET = 3;
 export const NOTE_SCHEMA = 'hcmtrail.eth-pool.note.v3';
 export const FEE_BPS = 9n;
 export const abi = AbiCoder.defaultAbiCoder();
@@ -33,7 +33,7 @@ export function parseAmount(text, min = 1n) {
 }
 
 export function targetCount(text) {
-  need(/^[1-9][0-9]{0,2}$/.test(text) && Number(text) >= MIN_TARGET && Number(text) <= MAX_TARGET,
+  need(/^[1-9][0-9]?$/.test(text) && Number(text) >= MIN_TARGET && Number(text) <= MAX_TARGET,
     'Chọn sĩ số từ 5 đến 100, không cần bội số của 5.');
   return Number(text);
 }

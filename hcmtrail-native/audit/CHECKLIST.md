@@ -38,6 +38,7 @@ Kỳ vọng: (a) `34 passed; 0 failed`; (b) `6 invariants passed`; (c) `22 pass`
 | F-6 | Thông tin | Comment biên tràn của `EthFeeStaking` lạc quan (nói tới 2^256) | **ĐÃ SỬA** (comment nói đúng trần `fundedWei` 2^128 ⇒ check revert) | `StakingInvariantTest` + fuzz `depositFees` |
 | F-7 | Thông tin | `knownRoot` không bao giờ bị xoá (storage vô hạn, proof không hết hiệu lực) | **ĐÃ SỬA** (`NativeNoteTree`: vòng `ROOT_HISTORY = 100` + `isKnownRoot`, `RootExpired`) | `test/note-tree.test.mjs` — root thứ 1 sống qua 100 lần publish và chết ở lần 101; proof trên root bị đẩy ra revert `UnknownRoot`, cùng khuôn proof qua root mới chi tiền thật |
 | F-8 | Thông tin | Chi lô all-or-nothing, ~35k gas/người nhận; một người nhận chặn cả lô | Chấp nhận (người nạp tự chọn người nhận), đã ghi | `test_RejectingRecipientRevertsWholeBatchThenRefunds` — cả lô revert, không chi đồng nào, sau hết hạn hoàn đủ 5 phần |
+| B-1 | Thiết kế | Bảng 3–30 ghế: một người nhận từ chối ETH làm cả bảng revert (trùng F-8); một ví lấp được cả bảng nên "ghế" ≠ "người" | Chấp nhận, hiển thị đúng từ "ghế" trên UI/CLI | `test/board.test.mjs` — 4 test: giới hạn 3/31, 6 ghế 1,1 ETH, một ví giữ 6 ghế, 30 ghế < 1,4 M gas |
 | F-9 | Thông tin | Proof không có `notAfter`, root không hết hạn ⇒ tx kẹt mempool/reorg vẫn hợp lệ vô hạn (vẫn một lần dùng) | Chấp nhận; khuyến nghị ví ký lại sau N block, hoặc thêm `notAfter` ở epoch sau | `ReorgScenariosTest.test_PendingProofStaysValidButSingleUse` |
 
 Quy tắc: một phát hiện **chỉ được đánh “ĐÃ SỬA” khi có bài test đỏ-trước-xanh-sau**.

@@ -42,6 +42,7 @@ giao dịch bằng ECDSA trên Ethereum hôm nay. Bán được ý tưởng này
 | 2.3 | Verifier adapter + mã hoá publics 37 word, offset cố định | ✅ `NativeStark` |
 | 2.4 | Kế toán wei chính xác: nạp, phí 9 bps, hoàn, không rơi wei | ✅ + 34 test Forge |
 | 2.5 | Nhánh rút trực tiếp / theo lô / hoàn về note | ✅ |
+| 2.5b | **Bảng rút công khai 3–30 ghế**, cùng mệnh giá, cùng net, cùng 35k gas, xếp theo độ đầy rồi tới tiền đã khoá, relayer tự chi khi đầy | ✅ `pool/board.mjs` + 5 test, `docs/ETH-BOARD.md` |
 | 2.6 | Staking chia phí 30 ngày | ✅ |
 | 2.7 | Cross-lane: khoá ở nguồn, chi ở đích, xác thực transport, replay guard | ⚠️ có, nhưng `Transport.check` chỉ kiểm "có code" |
 | 2.8 | **Hạn hoàn cho khoá cross-lane** (F-3) | ❌ |
@@ -116,7 +117,7 @@ Phải quyết định **trước khi viết thêm code**:
 | --- | --- | --- |
 | 7.1 | Có sàng lọc (screening / proof-of-innocence) hay không | Thêm module chứng minh "khoản nạp không nằm trong danh sách cấm" → sửa statement, mất một phần ẩn danh |
 | 7.2 | Có deny-list địa chỉ ở tầng front-end/relayer | Thêm danh sách + cập nhật, và tranh cãi về tập trung hoá |
-| 7.3 | Có giới hạn mệnh giá để tăng anonymity set | Thiết kế note cố định (0,1 / 1 / 10 ETH) |
+| 7.3 | Có giới hạn mệnh giá để tăng anonymity set | **Đã có ladder** 0,05 / 0,1 / 0,25 / 0,5 / 1,1 / 2 ETH; số ghế **không** thay thế được việc gộp người thật |
 | 7.4 | Ai chịu trách nhiệm vận hành relayer | Nếu tự vận hành, tự chịu nghĩa vụ pháp lý |
 | 7.5 | Không tuyên bố "không thể truy vết" khi chưa có phân tích | Rủi ro pháp lý + danh tiếng |
 

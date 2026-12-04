@@ -22,13 +22,15 @@ struct BatchTerms {
     bytes32 salt;
 }
 
-/// @dev The state machine is separate so tests can exercise 100-way settlement without
-/// generating 100 STARKs. The deployed EthShieldedPool has only the pinned verifier.
+/// @dev The state machine is separate so tests can exercise a full batch settlement without
+/// generating one STARK per seat. The deployed EthShieldedPool has only the pinned verifier.
 abstract contract EthPoolState is NativeNoteDepositsCore {
     uint256 public constant MIN_DEPOSIT = 0.01 ether;
     uint256 public constant FEE_BPS = 9; // 0.09%, floored to whole wei
-    uint8 public constant MIN_TARGET = 5;
-    uint8 public constant MAX_TARGET = 100;
+    // A batch is a public table: 3 is the smallest crowd worth joining, 30 keeps
+    // one settlement under ~1.1M gas of payouts (30 x BATCH_RECEIVE_GAS).
+    uint8 public constant MIN_TARGET = 3;
+    uint8 public constant MAX_TARGET = 30;
     uint256 public constant BATCH_LIFETIME = 1 days;
     uint256 public constant BATCH_RECEIVE_GAS = 35_000;
     uint256 public constant TIME_GRID = 600;

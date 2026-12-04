@@ -7,13 +7,32 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Contract, formatEther, getAddress, JsonRpcProvider, parseEther } from 'ethers';
 import {
-  FEE_BPS, MIN_DEPOSIT, decodeNoteKey, encodeNoteKey, poolDomain, privateBackup, readBackup, splitDeposit,
+  FEE_BPS, MAX_TARGET, MIN_DEPOSIT, MIN_TARGET, decodeNoteKey, encodeNoteKey, poolDomain, privateBackup,
+  readBackup, splitDeposit,
 } from './protocol.mjs';
 import * as codec from '../testnet/notes.mjs';
+import { DEFAULT_LADDER, boardRows, describe } from './board.mjs';
+import { readPool } from './view.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PROVER = resolve(ROOT, 'build/eth-pool/prover.wasm');
 const PINS = resolve(ROOT, 'scripts/check-stark-pins.mjs');
+
+// Only what a read-only client needs; the CLI never signs a transaction.
+const POOL_ABI = [
+  'function shieldedNative() view returns (uint256)',
+  'function reservedNative() view returns (uint256)',
+  'function currentRoot() view returns (bytes32)',
+  'function leafCount() view returns (uint64)',
+  'function getBatch(uint256 amount, uint64 round) view returns (uint64, uint8, uint8, bool)',
+  'event BatchOpened(uint256 indexed amount, uint64 indexed round, uint8 target, uint64 expiresAt)',
+  'event TicketQueued(uint256 indexed amount, uint64 indexed round, bytes32 indexed ticket)',
+  'event BatchPaid(uint256 indexed amount, uint64 indexed round, uint8 count, uint256 total, uint256 fee)',
+  'event LeafAppended(uint64 indexed index, bytes32 indexed commitment)',
+  'event NullifiersSpent(bytes32 indexed first, bytes32 indexed second)',
+  'event PartReserved(bytes32 indexed ticket, bytes32 indexed nullifier, uint64 value, bytes32 refundLeaf)',
+  'event Refunded(bytes32 indexed nullifier, bytes32 indexed leaf, uint64 index, uint64 value)',
+];
 
 const HELP = `hcmtrail — CLI cho HCMTrail ETH Vault V3 (lab)
 
@@ -23,6 +42,9 @@ const HELP = `hcmtrail — CLI cho HCMTrail ETH Vault V3 (lab)
   hcmtrail check --key <hceth3...> --chain-id <id> --pool <0x..>
                                               kiểm tra khóa note thuộc đúng pool
   hcmtrail status --rpc <url> --pool <0x..>   đọc trạng thái pool qua RPC
+  hcmtrail board --rpc <url> --pool <0x..> [--amount 1.1]
+                                              bảng rút công khai, xếp theo độ đầy
+  hcmtrail seats                              giới hạn số người mỗi bảng
   hcmtrail prover                             prover.wasm có sẵn hay phải build
   hcmtrail pins                               kiểm tra pin của zk-STARK
   hcmtrail --help
@@ -123,6 +145,24 @@ const commands = {
     console.log(`leafCount      ${leaves}`);
     console.log(`currentRoot    ${root}`);
     console.log(`ROOT_HISTORY   ${history} root gần nhất được chấp nhận cho proof`);
+  },
+
+  async board(argv) {
+    const { flags } = args(argv);
+    const rpc = flags.rpc ?? usage('thiếu --rpc');
+    const pool = flags.pool ?? usage('thiếu --pool');
+    if (!/^0x[0-9a-fA-F]{40}$/.test(String(pool))) usage('--pool phải là địa chỉ 0x 40 ký tự');
+    const ladder = flags.amount ? String(flags.amount).split(',').map((eth) => parseEther(eth.trim())) : DEFAULT_LADDER;
+    const provider = new JsonRpcProvider(String(rpc));
+    const c = new Contract(getAddress(String(pool)), POOL_ABI, provider);
+    const state = await readPool(c, provider, Number(flags.from ?? 0));
+    // Same rule the wallet uses: fuller tables first, then the amount already committed.
+    console.log(describe(boardRows(state, ladder)));
+    console.log(`\nshielded ${formatEther(state.shielded)} ETH · reserved ${formatEther(state.reserved)} ETH · block ${state.block}`);
+  },
+
+  seats() {
+    console.log(`mỗi bảng: ${MIN_TARGET}..${MAX_TARGET} người, cùng một mệnh giá, cùng net, cùng 35k gas mỗi người`);
   },
 
   prover() {

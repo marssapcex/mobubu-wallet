@@ -15,6 +15,7 @@ trong Web Worker.
 | Lớp | Tornado Cash | Repo này | Trạng thái |
 | --- | --- | --- | --- |
 | 1. Hợp đồng | `contracts/Tornado.sol`, `ETHTornado.sol`, `MerkleTreeWithHistory.sol` | [`contracts/ethereum/`](contracts/ethereum) `EthShieldedPool`, `EthPoolState`, `EthNetworkState`, `EthFeeStaking`, `HcmtToken`, `RollupMessageTransport` + [`contracts/vault/`](contracts/vault) note tree/deposits | ✅ viết + test |
+| 1b. Bảng rút | (không có) | [`pool/board.mjs`](pool/board.mjs) + `reserve`/`executeBatch`: mỗi bảng **3–30 ghế**, cùng mệnh giá, cùng net, relayer tự chi khi đầy — [docs/ETH-BOARD.md](docs/ETH-BOARD.md) | ✅ 5 test |
 | 2. Circuit/AIR | `circuits/withdraw.circom`, `merkleTree.circom` (Circom) | **Rust AIR upstream** (`STARKs/stark_proofs/src/shield/join/*`) — **không vendor source**, chỉ vendor chương trình đã biên dịch | ⚠️ dùng của NON-OS |
 | 3. Verifier chương trình | `contracts/Verifier.sol` (snarkjs sinh) | [`contracts/vendor/nonos/`](contracts/vendor/nonos) `StarkProofReader`, `NbStraightEvaluatorAt`, `WalkNb_A`, `chunk0..2.hex` + [`contracts/vault/NativeStark.sol`](contracts/vault/NativeStark.sol) (ghim image/params/offset) | ✅ vendored MIT, ghim hash |
 | 4. Chương trình + vector | — | [`contracts/vendor/nonos/spec/not-before/`](contracts/vendor/nonos/spec/not-before): `program.bin`, `image.bin`, `blob0/1.bin`, `params.json`, và **một proof thật 94,7 KB** + `request/publics` | ✅ commit, `npm run check:stark` |
@@ -50,7 +51,7 @@ scripts/      build-vault.mjs (npm solc) · build-pool-wasm.sh (rustc 1.88.0) ·
 ```bash
 npm i
 npm run build:pool:legacy      # 40.951 B init+args · 24.370 B runtime · 8.843 B staking
-npm test                       # 28/28 (đã đo: ~120 s)
+npm test                       # 33/33 (đã đo: ~90 s)
 npm run check:stark            # sha256 mọi pin + đối chiếu 37 word, không cần toolchain
 ```
 
@@ -60,6 +61,8 @@ Lệnh nhanh (offline, không cần RPC):
 npx hcmtrail quote 0.25                          # phí 9 bps + cách chia note
 npx hcmtrail note --amount 0.02 --chain-id 31337 --pool 0x…
 npx hcmtrail check --key hceth3.… --chain-id 31337 --pool 0x…
+npx hcmtrail board --rpc <url> --pool 0x…         # bảng rút, xếp theo độ đầy
+npx hcmtrail seats                               # 3..30 ghế
 npx hcmtrail prover                              # wasm có sẵn hay phải build
 npx hcmtrail pins                                # = npm run check:stark
 npx hcmtrail status --rpc <url> --pool 0x…       # cần RPC
@@ -81,7 +84,11 @@ PROVER_BROWSER=1 CHROMIUM_LIBS=<dir chứa libnss3.so> npm run test:prover:brows
 
 ## Trạng thái và giới hạn
 
-- Solidity: **34 test Forge + 28 test JS**, coverage 75/83 hàm / 513/586 dòng (87,5%).
+- Solidity: **34 test Forge + 33 test JS**, coverage 75/83 hàm / 513/586 dòng (87,5%).
+- Bảng rút: 3–30 ghế, mỗi bảng một mệnh giá; **6 ghế 1,1 ETH = 309.773 gas**,
+  **30 ghế 0,1 ETH = 1.262.981 gas** trong một giao dịch. Một ví lấp được cả bảng —
+  chain không phân biệt được với 6 người, nên UI chỉ hiện "ghế", không hiện "người"
+  ([docs/ETH-BOARD.md](docs/ETH-BOARD.md)).
 - F-7 **đã sửa**: root chỉ sống 100 lần publish (giống Tornado), proof trên root cũ bị
   `UnknownRoot`. Đổi lại runtime pool là **24.370 B**, chỉ còn **206 B** dưới trần EIP-170
   — mọi thay đổi tiếp theo phải đo lại kích thước trước khi thêm code.
@@ -94,7 +101,7 @@ PROVER_BROWSER=1 CHROMIUM_LIBS=<dir chứa libnss3.so> npm run test:prover:brows
 
 ## Tài liệu
 
-[Luồng sáu chiều](docs/ETH-CLEARING.md) · [Runbook khoá note](docs/ETH-POOL.md) ·
+[Bảng rút](docs/ETH-BOARD.md) · [Luồng sáu chiều](docs/ETH-CLEARING.md) · [Runbook khoá note](docs/ETH-POOL.md) ·
 [Staking](docs/ETH-FEE-STAKING.md) · [Relayer + lô 20 địa chỉ](docs/ETH-RELAYER.md) ·
 [Verifier pins](docs/VAULTS.md) · [HCFR v2 nghiên cứu](docs/ETH-POOL-STARK256.md) ·
 [Bàn giao](docs/HANDOVER.md) · [Cần gì để dựng mixer](docs/BUILD-A-MIXER.md) ·

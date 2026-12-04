@@ -45,7 +45,7 @@ test('exact decimals, arbitrary target counts and no dropped wei across big mult
   assert.throws(() => parseAmount('0.009999999999999999', MIN_DEPOSIT));
   for (const bad of ['1e1', '+1', '0.0000000000000000001', '1,23.4', '0']) assert.throws(() => parseAmount(bad));
   assert.equal(targetCount('26'), 26);
-  for (const bad of ['4', '101', '5.5']) assert.throws(() => targetCount(bad));
+  for (const bad of ['2', '31', '5.5']) assert.throws(() => targetCount(bad));
   const cap = 4n * MAX_PART * 10_000n / (10_000n - FEE_BPS);
   for (const gross of [MIN_DEPOSIT, cap, cap + 1n, 2n * cap + 999n]) {
     const groups = splitDeposit(gross, { openNote: (_, value) => ({ value }) });
@@ -75,7 +75,7 @@ test('portable text note key round-trips private openings and refunds, rejects t
   assert.throws(() => readBackup(decodeNoteKey(key), { ...context, pool: to(991n) }, codec), /phiên devnet khác/);
 });
 
-test('test-only state machine: atomic 100-way payout, exact live 18/26, partial tickets and escape', { timeout: 180_000 }, async (t) => {
+test('test-only state machine: atomic 30-seat payout, exact live 18/26, partial tickets and escape', { timeout: 180_000 }, async (t) => {
   const vm = await deployEthPool({ fixtures: true, harness: true, vmOptions: { balance: parseEther('500') } });
   t.after(vm.close);
   const { pool, staking } = vm;
@@ -114,11 +114,11 @@ test('test-only state machine: atomic 100-way payout, exact live 18/26, partial 
   await assert.rejects(pool.executeBatch.staticCall(batch.amount, 1n), has('BatchNotReady'));
   await assert.rejects(pool.reserve.staticCall(...order(terms(batch.amount, 27, 50n), batch.amount)), has('InvalidBatch'));
   await assert.rejects(pool.reserve.staticCall(...order(terms(batch.amount, 26, 50n, { round: 2n }), batch.amount)), has('InvalidBatch'));
-  await assert.rejects(pool.reserve.staticCall(...order(terms(44n, 4, 50n), 44n)), has('InvalidBatch'));
-  await assert.rejects(pool.reserve.staticCall(...order(terms(44n, 101, 50n), 44n)), has('InvalidBatch'));
+  await assert.rejects(pool.reserve.staticCall(...order(terms(44n, 2, 50n), 44n)), has('InvalidBatch'));
+  await assert.rejects(pool.reserve.staticCall(...order(terms(44n, 31, 50n), 44n)), has('InvalidBatch'));
 
   // A different exact amount remains independent, no global queue lock.
-  const first = terms(amount, 100, 100n);
+  const first = terms(amount, 30, 100n);
   const part = order(first, 1n);
   const failedReplacement = [...part];
   failedReplacement[2] = { ...first, recipient: to(999n) };
@@ -128,16 +128,16 @@ test('test-only state machine: atomic 100-way payout, exact live 18/26, partial 
   await assert.rejects(pool.reserve.staticCall(...part), has('AlreadySpent'));
   await assert.rejects(pool.refundPart.staticCall(first, part[1].nullifiers[0]), has('RefundUnavailable'));
   await reserve(order(first, amount - 1n));
-  const leftover = order(terms(amount, 100, 978n), 123n);
-  await reserve(leftover); // incomplete; must not count among the 100
-  for (let i = 101n; i < 200n; i++) {
+  const leftover = order(terms(amount, 30, 978n), 123n);
+  await reserve(leftover); // incomplete; must not count among the 30
+  for (let i = 31n; i < 60n; i++) {
     await reanchor();
-    await reserve(order(terms(amount, 100, i), amount));
+    await reserve(order(terms(amount, 30, i), amount));
   }
   state = await read();
-  assert.deepEqual(state.batches.find((r) => r.amount === amount).count, 100);
-  assert.equal(await pool.reservedNative(), batch.amount * 18n + amount * 100n + 123n);
-  assert.equal(await pool.reservedRefundLeaves(), 120n);
+  assert.deepEqual(state.batches.find((r) => r.amount === amount).count, 30);
+  assert.equal(await pool.reservedNative(), batch.amount * 18n + amount * 30n + 123n);
+  assert.equal(await pool.reservedRefundLeaves(), 50n);
 
   // Solo works while both batches have money reserved, drawing only from the shielded book.
   await reanchor();
@@ -154,12 +154,13 @@ test('test-only state machine: atomic 100-way payout, exact live 18/26, partial 
   await settleReady({ pool, read, send: (name, args) => send(anySender[name], ...args), report: (x) => txs.push(x) });
   assert.equal(txs.length, 1);
   assert.ok(txs[0].receipt.gasUsed < TX_GAS_CAP);
-  t.diagnostic(`100 actual ETH transfers in one EVM transaction (${txs[0].receipt.gasUsed} gas); fake reservation proofs in this test only`);
+  t.diagnostic(`30 actual ETH transfers in one EVM transaction (${txs[0].receipt.gasUsed} gas); fake reservation proofs in this test only`);
   const { net, fee } = quoteFee(amount);
   const event = txs[0].receipt.logs.filter((l) => l.address === pool.target).map((l) => pool.interface.parseLog(l)).find((l) => l?.name === 'BatchPaid');
-  assert.deepEqual(event.args.toArray(), [amount, 1n, 100n, net * 100n, fee * 100n]);
-  for (let i = 100n; i < 200n; i++) assert.equal(await vm.provider.getBalance(to(i)), net);
-  const newFees = depositFees + leg.fee + fee * 100n;
+  assert.deepEqual(event.args.toArray(), [amount, 1n, 30n, net * 30n, fee * 30n]);
+  assert.equal(await vm.provider.getBalance(to(100n)), net, 'ticket `first` pays its recipient');
+  for (let i = 31n; i < 60n; i++) assert.equal(await vm.provider.getBalance(to(i)), net, 'every seat pays the same net');
+  const newFees = depositFees + leg.fee + fee * 30n;
   assert.equal(await staking.fundedWei(), newFees);
   assert.equal(await vm.provider.getBalance(staking.target), newFees);
   assert.equal(await vm.provider.getBalance(leftover[2].recipient), 0n);

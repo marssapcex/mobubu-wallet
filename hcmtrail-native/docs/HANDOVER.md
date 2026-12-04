@@ -17,20 +17,21 @@ chưa viết**, và nghiệm thu bằng lệnh nào. Không có mục nào ở �
 | Tài liệu | `README.md`, `SECURITY.md`, `LICENSES.md`, `docs/*`, `audit/CHECKLIST.md` | ✅ |
 | Deploy | `scripts/build-vault.mjs` (devnet only) | ⚠️ chưa có mainnet |
 
-## 2. Nghiệm thu trên máy sạch (10 bước, ~5 phút, không cần Rust/Foundry)
+## 2. Nghiệm thu trên máy sạch (11 bước, ~5 phút, không cần Rust/Foundry)
 
 ```bash
 cd hcmtrail-native
 npm i                            # 1
 npm run build:pool:legacy        # 2 → 40.951 / 24.370 / 8.843 B (runtime chỉ còn 206 B dưới trần EIP-170)
-npm test                         # 3 → 28/28 (đo được ~120 s)
+npm test                         # 3 → 33/33 (đo được ~90 s)
 npm run check:stark              # 4 → toàn bộ pin KHỚP
 node -e 'console.log(require("./contracts/vendor/nonos/spec/not-before/transfer-eth-shape1/publics.json").publics.length)'  # 5 → 37
 sha256sum contracts/vendor/nonos/chunk*.hex | cut -c1-16        # 6 → 7097bd97… cf67feac… 599369fe…
 grep -n 'STARK_IMAGE' contracts/vault/NativeStark.sol           # 7 → 0x4364151e…2429
 grep -n 'releaseAllowed' pool/release-policy.mjs                # 8 → false
 npx hcmtrail quote 0.25                                         # 9 → phí 9 bps, số note
-npx hcmtrail prover                                             # 10 → báo rõ wasm chưa có
+npx hcmtrail seats                                              # 10 → 3..30 ghế mỗi bảng
+npx hcmtrail prover                                             # 11 → báo rõ wasm chưa có
 ```
 
 Bước 3–4 phải xanh trên máy **không có** Rust/Foundry. Nếu đỏ, dừng lại và báo lỗi kèm output.
@@ -79,5 +80,6 @@ withdraw **8.238.300 gas**, coverage **75/83 hàm · 513/586 dòng (87,5%)**.
 | Phát hiện → bản sửa → bài test | `audit/CHECKLIST.md` |
 | Chi tiết campaign + coverage | `docs/AUDIT-SOLIDITY.md` |
 | Ranh giới zk-STARK, việc còn lại | `docs/HANDOFF-STARK.md` |
+| Bảng rút 3–30 ghế, xếp hạng, relayer tự chi | `docs/ETH-BOARD.md` |
 | Checklist đầy đủ để dựng mixer cross-chain PQ | `docs/BUILD-A-MIXER.md` |
 | License từng phần | `LICENSES.md` |
