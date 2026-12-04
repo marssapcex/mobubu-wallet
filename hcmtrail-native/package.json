@@ -9,7 +9,7 @@
   },
   "scripts": {
     "build": "node scripts/build-vault.mjs",
-    "test": "node --test test/eth-pool.test.mjs test/eth-fee-staking.test.mjs test/hcmt.test.mjs test/eth-relayer.test.mjs test/eth-clearing.test.mjs test/stark256.test.mjs test/note-tree.test.mjs test/cli.test.mjs test/board.test.mjs",
+    "test": "node --test test/eth-pool.test.mjs test/eth-fee-staking.test.mjs test/hcmt.test.mjs test/eth-relayer.test.mjs test/eth-clearing.test.mjs test/stark256.test.mjs test/note-tree.test.mjs test/cli.test.mjs test/board.test.mjs test/board-audit.test.mjs",
     "build:pool": "node scripts/build-vault.mjs --pool",
     "build:pool:wasm": "bash scripts/build-pool-wasm.sh",
     "test:pool": "node --test test/eth-pool.test.mjs",
@@ -30,7 +30,7 @@
     "check:stark": "node scripts/check-stark-pins.mjs",
     "test:tree": "node --test test/note-tree.test.mjs",
     "test:cli": "node --test test/cli.test.mjs",
-    "test:board": "node --test test/board.test.mjs"
+    "test:board": "node --test test/board.test.mjs test/board-audit.test.mjs"
   },
   "devDependencies": {
     "@nomicfoundation/edr": "0.25.1",

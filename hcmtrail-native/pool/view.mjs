@@ -38,6 +38,9 @@ export async function readPool(pool, provider, fromBlock, { snapshot = false } =
   const batches = rows.filter((row) => row.status === 'waiting' || row.status === 'ready')
     .sort((a, b) => a.amount < b.amount ? -1 : a.amount > b.amount ? 1 : 0);
   const recent = rows.filter((r) => r.paid).sort((a, b) => b.paidBlock - a.paidBlock).slice(0, 4);
-  return { block: blockTag, timestamp: block.timestamp, shielded, reserved, root, leafCount, batches, recent,
+  // Expired tables are public too: a participant needs to see that the table closed
+  // without filling it, because that is exactly when the refund is available.
+  const expired = rows.filter((row) => row.status === 'expired');
+  return { block: blockTag, timestamp: block.timestamp, shielded, reserved, root, leafCount, batches, recent, expired,
     ...(snapshot ? { leaves, nullifiers, reservations, refunded, history: rows } : {}) };
 }

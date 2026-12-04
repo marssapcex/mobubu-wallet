@@ -167,6 +167,29 @@ Bài test: `test/note-tree.test.mjs` (chạy trên EDR, cùng bytecode Solidity)
 - `eth-pool.test.mjs` cập nhật: hộp đen không còn giữ root cũ; ví đọc lại `currentRoot()`
   trước mỗi lần sinh proof hàng loạt (`reanchor`).
 
+### F-10 (Cao) — `refundPart` không giảm `funded`/`parts` của vé — **ĐÃ SỬA**
+
+Phát hiện trong đợt audit này, khi thêm đường "rời bảng sớm". Bản đầu của `refundPart` chỉ
+xoá `refunds[nullifier]`, trả `value` về sổ private, nhưng **không** trừ `tickets[id].funded`.
+Hệ quả: người dùng rời một vé đang dở (ví dụ đã góp 0,4/1,0 ETH), rồi vào lại và góp 0,6 —
+vé được coi là "đủ 1,0" trong khi escrow chỉ còn 0,6. Khi chi, `reservedNative -= amount * n`
+sẽ hụt, và người nhận cuối cùng có thể không được trả (revert `PayoutFailed`), tức là **cả
+bảng bị chặn** dù ai cũng làm đúng.
+
+Bản sửa: `refundPart` trừ `funded -= value` và `parts -= 1`. Bài test
+`test/board-audit.test.mjs → leaving a table early…` chứng minh đúng điểm này: sau khi rời,
+vé **không** còn được coi là đủ; muốn vào lại phải góp **toàn bộ** `amount`, và 1 wei thiếu
+vẫn không thành ghế.
+
+Mức: Cao nếu mở đường rời bảng mà không sửa; ở bản trước (chỉ hoàn sau hết hạn) hậu quả bị
+che bởi việc bảng hết hạn không bao giờ chi được.
+
+### F-11 (Thiết kế) — vé đã đủ tiền không rời được bảng còn sống
+
+`entries` giữ ticket id đã vào hàng đợi; rút một vé khỏi đó sẽ làm lệch `count` và
+`reservedNative`. Vì vậy chỉ vé **chưa đủ tiền** mới rời được ngay, còn vé đủ tiền phải chờ
+hết hạn (6 giờ). Đánh đổi có chủ ý, ghi trong `docs/ETH-BOARD.md` mục B-7.
+
 ### F-8 (Thông tin) — chi lô là all-or-nothing với 35.000 gas mỗi người nhận
 
 `executeBatch` gọi từng người nhận với `BATCH_RECEIVE_GAS = 35_000`; một người nhận là

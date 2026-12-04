@@ -31,7 +31,10 @@ abstract contract EthPoolState is NativeNoteDepositsCore {
     // one settlement under ~1.1M gas of payouts (30 x BATCH_RECEIVE_GAS).
     uint8 public constant MIN_TARGET = 3;
     uint8 public constant MAX_TARGET = 30;
-    uint256 public constant BATCH_LIFETIME = 1 days;
+    // Short enough that "the table never filled" resolves in an evening, long enough
+    // for a browser proof (~6 min) plus a few blocks of waiting. After it, every slice
+    // can be refunded by its owner or by any keeper that was given the terms.
+    uint256 public constant BATCH_LIFETIME = 6 hours;
     uint256 public constant BATCH_RECEIVE_GAS = 35_000;
     uint256 public constant TIME_GRID = 600;
     bytes32 private constant BATCH_TAG = keccak256("hcmtrail.eth-pool.reserve.v3");
@@ -194,27 +197,40 @@ abstract contract EthPoolState is NativeNoteDepositsCore {
         b.paid = true;
         (uint256 fee, uint256 net) = quoteFee(amount);
         reservedNative -= amount * n;
-        uint64 release;
-        for (uint256 i; i < n; ++i) release += tickets[b.entries[i]].parts;
-        reservedRefundLeaves -= release;
         _fundPayoutFee(fee * n); // equal per ticket, with one bounded relayer rebate for the batch
+        // One pass over the queue: count the refund leaves and pay at the same time.
+        // Two passes cost one extra SLOAD of the ticket per seat (~2.1k gas for 30).
+        uint64 release;
         for (uint256 i; i < n; ++i) {
-            (bool ok,) = tickets[b.entries[i]].recipient.call{value: net, gas: BATCH_RECEIVE_GAS}("");
+            Ticket storage t = tickets[b.entries[i]];
+            release += t.parts;
+            (bool ok,) = t.recipient.call{value: net, gas: BATCH_RECEIVE_GAS}("");
             if (!ok) revert PayoutFailed(i);
         }
+        reservedRefundLeaves -= release;
         emit BatchPaid(amount, round, uint8(n), net * n, fee * n);
     }
 
-    /// @notice After expiry, or on settlement that excluded this incomplete ticket, anyone can
-    /// restore this slice to its proof-bound private note. The keeper never learns the opening.
+    /// @notice Restore this slice to its proof-bound private note. Allowed (a) any time the
+    /// ticket is still short of `amount`, so a participant can leave a table that is not
+    /// filling, (b) after expiry for any ticket, (c) after settlement for tickets that were
+    /// never queued. A queued seat cannot be pulled out of a live table: it already occupies
+    /// a slot in the queue. Permissionless: the arguments are public and the note's opening
+    /// was fixed at reservation, so a keeper can push refunds for a table nobody completes.
     function refundPart(BatchTerms calldata terms, bytes32 nullifier) external transition {
         Refund memory r = refunds[nullifier];
         if (r.value == 0 || r.ticket != ticketId(terms)) revert RefundUnavailable();
         Batch storage b = batches[terms.amount][terms.round];
-        if (b.paid ? tickets[r.ticket].funded == terms.amount : block.timestamp < b.expiresAt) revert RefundUnavailable();
+        bool queued = tickets[r.ticket].funded == terms.amount;
+        if (b.paid ? queued : queued && block.timestamp < b.expiresAt) revert RefundUnavailable();
         delete refunds[nullifier];
         --reservedRefundLeaves;
         reservedNative -= r.value;
+        // Keep the ticket's own tally honest: without this, leaving a table and then
+        // rejoining would let a ticket be "full" while holding less escrow than amount.
+        Ticket storage t = tickets[r.ticket];
+        t.funded -= r.value;
+        --t.parts;
         shieldedNative += r.value;
         uint64 at = _append(r.leaf, bytes32(0), false);
         emit Refunded(nullifier, r.leaf, at, r.value);

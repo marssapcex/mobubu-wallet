@@ -14,17 +14,20 @@ const ETH = (wei) => `${Number(wei) / 1e18}`.replace(/\.?0+$/, '');
 export function boardRows(state, amounts = DEFAULT_LADDER) {
   const now = Number(state.timestamp);
   const rows = [];
+  const all = [...state.batches, ...(state.expired ?? []), ...(state.recent ?? [])];
   for (const amount of amounts) {
-    const mine = state.batches.filter((b) => b.amount === amount);
+    const mine = all.filter((b) => b.amount === amount);
     if (mine.length === 0) {
-      rows.push({ amount, round: 0, target: 0, count: 0, seatsLeft: 0, status: 'none', locked: 0n, expiresAt: 0 });
+      rows.push({ amount, round: 0n, target: 0, count: 0, seatsLeft: 0, status: 'none', locked: 0n, expiresAt: 0 });
       continue;
     }
     const row = mine.reduce((a, b) => (b.round > a.round ? b : a));
     rows.push({
       ...row,
       seatsLeft: Math.max(row.target - row.count, 0),
-      status: row.status === 'ready' ? 'ready' : row.expiresAt <= now ? 'expired' : 'open',
+      status: row.paid ? 'paid'
+        : row.status === 'ready' ? 'ready'
+          : row.status === 'expired' || row.expiresAt <= now ? 'expired' : 'open',
       locked: amount * BigInt(row.count),
     });
   }
@@ -55,7 +58,7 @@ export function planJoin(rows, { amount, target, recipient, salt }) {
   const wanted = Number(target);
   need(Number.isInteger(wanted) && wanted >= MIN_TARGET && wanted <= MAX_TARGET,
     `số người phải trong ${MIN_TARGET}..${MAX_TARGET}`);
-  return { amount, round: (row?.round ?? 0) + 1, target: wanted, seat: 1, seatsLeft: wanted, recipient, salt };
+  return { amount, round: BigInt(row?.round ?? 0) + 1n, target: wanted, seat: 1, seatsLeft: wanted, recipient, salt };
 }
 
 /// Receipt shape the pool expects: BatchTerms without the payable cast.
@@ -76,6 +79,31 @@ export async function settleBoard({ rows, send, report = () => {} }) {
     }
   }
   return paid;
+}
+
+/// Tables that will close within `window` seconds: the wallet should tell the user to
+/// finish the proof now or expect a refund.
+export function expiringSoon(rows, now, window = 3600) {
+  return rows.filter((r) => r.status === 'open' && r.expiresAt - now <= window);
+}
+
+/// Give the money back. Works in two situations:
+///  * the ticket is not queued yet (a seat that never filled) - allowed any time;
+///  * the table expired or settled without this ticket - allowed after the fact.
+/// The pool rebuilds `ticketId` from the terms, so a client can only sweep slices whose
+/// terms it knows: a participant always does, a relayer only when handed them.
+export async function leaveTable({ terms, nullifiers, send, report = () => {} }) {
+  const receipts = [];
+  for (const nullifier of nullifiers) {
+    try {
+      const receipt = await send('refundPart', [terms, nullifier]);
+      receipts.push({ nullifier, receipt });
+      report({ nullifier, receipt });
+    } catch (error) {
+      report({ nullifier, failed: true, error });
+    }
+  }
+  return receipts;
 }
 
 export function describe(rows) {

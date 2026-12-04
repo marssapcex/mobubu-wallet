@@ -126,8 +126,14 @@ test('test-only state machine: atomic 30-seat payout, exact live 18/26, partial 
   await reserve(part);
   assert.equal((await pool.getBatch(amount, 1n)).count, 0n);
   await assert.rejects(pool.reserve.staticCall(...part), has('AlreadySpent'));
-  await assert.rejects(pool.refundPart.staticCall(first, part[1].nullifiers[0]), has('RefundUnavailable'));
-  await reserve(order(first, amount - 1n));
+  // Early exit: the seat is not queued yet, so this slice goes back to a private
+  // note immediately - no need to wait for the 1 day expiry.
+  await send(pool.refundPart, first, part[1].nullifiers[0]);
+  assert.equal(await pool.reservedNative(), tenEth * 18n, 'the 1 wei slice left escrow');
+  assert.equal(await pool.reservedRefundLeaves(), 18n);
+  await assert.rejects(pool.refundPart.staticCall(first, part[1].nullifiers[0]), has('RefundUnavailable'), 'one refund per slice');
+  // Leaving also shrank the ticket's own tally, so rejoining has to fund the full amount.
+  await reserve(order(first, amount));
   const leftover = order(terms(amount, 30, 978n), 123n);
   await reserve(leftover); // incomplete; must not count among the 30
   for (let i = 31n; i < 60n; i++) {
@@ -137,7 +143,8 @@ test('test-only state machine: atomic 30-seat payout, exact live 18/26, partial 
   state = await read();
   assert.deepEqual(state.batches.find((r) => r.amount === amount).count, 30);
   assert.equal(await pool.reservedNative(), batch.amount * 18n + amount * 30n + 123n);
-  assert.equal(await pool.reservedRefundLeaves(), 50n);
+  // 18 + 1 (part) - 1 (left the table) + 1 (rejoined) + 1 (leftover) + 29 = 49
+  assert.equal(await pool.reservedRefundLeaves(), 49n);
 
   // Solo works while both batches have money reserved, drawing only from the shielded book.
   await reanchor();

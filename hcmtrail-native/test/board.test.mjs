@@ -66,7 +66,7 @@ test('the board accepts 3..30 seats and rejects 2 or 31', { timeout: 120_000 }, 
   await assert.rejects(pool.reserve.staticCall(...w.join(tooMany, amount)), has('InvalidBatch'));
 
   const three = planJoin([], { amount, target: 3, recipient, salt: p(3n) });
-  assert.deepEqual([three.round, three.target, three.seat], [1, 3, 1]);
+  assert.deepEqual([Number(three.round), three.target, three.seat], [1, 3, 1]);
   await send(pool.reserve, ...w.join(termsOf(three), amount));
   assert.deepEqual((await pool.getBatch(amount, 1n)).slice(1, 3).map(Number), [3, 1]);
 
@@ -114,7 +114,7 @@ test('six seats at 1.1 ETH pay every seat the same net, and the relayer settles 
   assert.equal(await staking.fundedWei(), depositFees + fee * 6n);
   assert.equal(await pool.reservedNative(), 0n);
   assert.equal(await pool.reservedRefundLeaves(), 0n);
-  assert.equal(boardRows(await current(), [amount])[0].status, 'none', 'a paid round leaves the board');
+  assert.equal(boardRows(await current(), [amount])[0].status, 'paid', 'a paid round leaves the join list');
 });
 
 test('one wallet may hold every seat, and the chain cannot tell it apart from six people', { timeout: 180_000 }, async (t) => {
