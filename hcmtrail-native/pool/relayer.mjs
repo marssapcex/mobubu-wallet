@@ -1,12 +1,12 @@
 import { getAddress } from 'ethers';
-import { ETHEREUM, ETH_LABS, TX_GAS_CAP } from '../testnet/networks.mjs';
+import { LAB_CHAIN_ID, TX_GAS_CAP } from '../testnet/networks.mjs';
 import { FEE_BPS, need, quoteFee } from './protocol.mjs';
 
-const CHAIN = ETH_LABS.find((n) => n.lane === ETHEREUM).labId;
-const ACTIONS = new Set(['withdraw', 'executeBatch', 'claimAcross']);
+const CHAIN = String(LAB_CHAIN_ID);
+const ACTIONS = new Set(['withdraw', 'executeBatch']);
 const MAX_DATA_CHARS = 270_000;
 
-/// Payout-only relayer for the in-process Ethereum lab. The application supplies
+/// Payout-only relayer for the in-process Ethereum L1 lab. The application supplies
 /// a connected signer for a specific pool, not a raw RPC or signer API. It only
 /// accepts canonical calldata and never decodes, requests or logs a note key.
 export async function startLabRelayer({ pool, staking, signer, write, minProfitWei = null }) {
@@ -38,10 +38,6 @@ export async function startLabRelayer({ pool, staking, signer, write, minProfitW
 
   async function payoutFee(tx) {
     if (tx.name === 'withdraw') return quoteFee(tx.args[3]).fee;
-    if (tx.name === 'claimAcross') {
-      need(tx.args[0].destination === ETHEREUM, 'Relayer này chỉ chi trả trên Ethereum lab.');
-      return quoteFee(tx.args[0].gross).fee;
-    }
     const [amount, round] = tx.args;
     const { target, count, paid } = await pool.getBatch(amount, round);
     need(count !== 0n && count === target && !paid, 'Lô chưa sẵn sàng chi.');

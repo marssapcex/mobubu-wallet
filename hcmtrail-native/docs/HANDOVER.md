@@ -22,8 +22,8 @@ chưa viết**, và nghiệm thu bằng lệnh nào. Không có mục nào ở �
 ```bash
 cd hcmtrail-native
 npm i                            # 1
-npm run build:pool:legacy        # 2 → 40.957 / 24.504 / 8.731 B (runtime còn 72 B dưới trần EIP-170)
-npm test                         # 3 → 41/41 (đo được ~150–190 s)
+npm run build:pool:legacy        # 2 → 30.240 / 15.891 / 8.843 B (runtime cách trần EIP-170 ~8,7 KB)
+npm test                         # 3 → 36/36 (đo được ~110 s)
 npm run check:stark              # 4 → toàn bộ pin KHỚP
 node -e 'console.log(require("./contracts/vendor/nonos/spec/not-before/transfer-eth-shape1/publics.json").publics.length)'  # 5 → 37
 sha256sum contracts/vendor/nonos/chunk*.hex | cut -c1-16        # 6 → 7097bd97… cf67feac… 599369fe…
@@ -40,7 +40,7 @@ Bước 3–4 phải xanh trên máy **không có** Rust/Foundry. Nếu đỏ, d
 
 ```bash
 # Foundry 1.x + solc 0.8.24 (Paris, optimizer 200)
-forge test --match-path 'audit/solidity/*' --no-match-contract '^StatefulInvariantTest$'   # 34 test
+forge test --match-path 'audit/solidity/*' --no-match-contract '^StatefulInvariantTest$'   # 24 test
 FOUNDRY_PROFILE=stateful forge test --match-contract '^StatefulInvariantTest$'             # 6 bất biến
 
 # rustc 1.88.0 + wasm32-unknown-unknown (đúng phiên bản, script từ chối bản khác)
@@ -49,21 +49,21 @@ npm run test:pool:key            # → proof ~95 KB, withdraw ~8,2 M gas
 ```
 
 Số đo lần chạy cuối trong môi trường này: proof **95.656 B**, **343,8 s** trong Chromium,
-withdraw **8.238.300 gas**, coverage **75/83 hàm · 513/586 dòng (87,5%)**.
+withdraw **8.238.300 gas**. Coverage **75/83 hàm · 513/586 dòng (87,5%)** là số đo *trước* khi bỏ
+phần liên mạng; chưa đo lại vì sandbox này không có Foundry.
 
 ## 4. Việc còn lại, theo thứ tự nên làm
 
 1. **Tối ưu gas** 8,24 M → ~3,86 M (số của upstream cho cùng shape). Ba nghi phạm đã ghi ở
    `docs/AUDIT-SOLIDITY.md` §5.6 và `docs/HANDOFF-STARK.md` mức 1.
-2. **F-3**: thêm hạn hoàn cho khoá cross-lane (hoặc ghi rõ quy trình keeper).
 3. **F-9**: cân nhắc `notAfter` trong `PoolSpend` (đổi ABI, cần epoch chuyển tiếp).
 4. **Mức 3 của zk**: statement riêng (batch clearing + luật 9 bps) nếu muốn khác NON-OS —
    nhiều tuần, cần môi trường Rust, xem `docs/HANDOFF-STARK.md`.
 5. **Audit độc lập** trước mọi giá trị thật; hiện chưa có, và upstream cũng tự ghi "before any
    external audit", chỉ Sepolia.
 6. **Quyết định license**: prover AGPL-3.0 (xem `LICENSES.md`) trước khi thương mại hoá.
-7. Xác minh địa chỉ outbox (Arbitrum) / messenger (Base) khớp tài liệu chính thức trước khi
-   deploy, vì `Transport.check` chỉ kiểm "có code".
+7. ~~Xác minh địa chỉ outbox/messenger~~ — **không còn áp dụng**: Arbitrum, Base và toàn bộ
+   đường liên mạng đã bị xoá. Pool chỉ còn một deployment trên Ethereum L1.
 
 ## 5. Điều không được làm khi chưa hoàn tất 4 và 5
 

@@ -4,6 +4,13 @@
 
 **Ví đa mạng với số dư riêng tư, hoán đổi liên mạng theo lô và quyền rút độc lập**
 
+> **Trạng thái phạm vi (đọc trước).** Whitepaper này mô tả *định hướng* nhiều chain. Bản
+> mã bàn giao trong repo **chỉ còn Ethereum L1**: Arbitrum, Base, packet transport và mọi
+> đường rút liên mạng đã bị xoá (lý do: niềm tin vào sequencer/bridge tập trung và bề mặt
+> audit gấp đôi). Mọi đoạn nói về chain đích, escrow đích hay quyết toán liên mạng dưới
+> đây là **kế hoạch**, không phải hành vi của code hiện tại. Hợp đồng hiện tại chỉ chấp
+> nhận chain ID lab `31337` và `releaseAllowed: false`.
+
 Whitepaper thiết kế · 18/11/2026 · **Chưa triển khai kiến trúc trong tài liệu này. Không dùng tiền thật.**
 
 ## Tóm tắt

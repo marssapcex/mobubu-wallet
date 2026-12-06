@@ -1,7 +1,12 @@
-# Muốn dựng một mixer ETH cross-chain, zk kháng lượng tử — cần những gì
+# Muốn dựng một mixer ETH **L1-only**, zk kháng lượng tử — cần những gì
 
 Danh sách đầy đủ, chia theo lớp. Cột **"repo này"** cho biết cái nào đã có, cái nào còn
 thiếu. Số dòng là **ước lượng** cho một bản dùng được, không phải cam kết.
+
+> **Phạm vi đã chốt: Ethereum L1 only.** Arbitrum, Base, packet transport và mọi đường
+> rút liên mạng đã bị xoá khỏi repo. Hai rollup đó buộc người dùng tin vào sequencer/bridge
+> tập trung và nhân đôi bề mặt audit; đổi lại, danh sách dưới đây không còn mục nào cho
+> tầng cross-chain. Mục 3 giữ lại như một ghi chú lịch sử, đánh dấu là **ngoài phạm vi**.
 
 ## 0. Nói trước: "zk kháng lượng tử" nghĩa là gì, và không nghĩa là gì
 
@@ -40,30 +45,26 @@ giao dịch bằng ECDSA trên Ethereum hôm nay. Bán được ý tưởng này
 | 2.1 | Note tree depth 32, cập nhật tăng dần, root ring hữu hạn (100) | ✅ `NativeNoteTree` (F-7 đã sửa) |
 | 2.2 | Tập nullifier chống chi hai lần, tách domain theo chain | ✅ |
 | 2.3 | Verifier adapter + mã hoá publics 37 word, offset cố định | ✅ `NativeStark` |
-| 2.4 | Kế toán wei chính xác: nạp, phí 9 bps, hoàn, không rơi wei | ✅ + 34 test Forge |
+| 2.4 | Kế toán wei chính xác: nạp, phí 9 bps, hoàn, không rơi wei | ✅ + 24 test Forge |
 | 2.5 | Nhánh rút trực tiếp / theo lô / hoàn về note | ✅ |
-| 2.5b | **Bảng rút công khai 3–30 ghế**, cùng mệnh giá, cùng net, cùng 35k gas, xếp theo độ đầy rồi tới tiền đã khoá, relayer tự chi khi đầy | ✅ `pool/board.mjs` + 5 test, `docs/ETH-BOARD.md` |
+| 2.5b | **Bảng rút công khai 3–30 ghế**, cùng mệnh giá, cùng net, cùng 35k gas, xếp theo độ đầy rồi tới tiền đã khoá, relayer tự chi khi đầy; bảng một mình sống 1 tuần, từ 2 ghế thì không hạn và ai cũng rời được | ✅ `pool/board.mjs` + 13 test, `docs/ETH-BOARD.md` |
 | 2.6 | Staking chia phí 30 ngày | ✅ |
-| 2.7 | Cross-lane: khoá ở nguồn, chi ở đích, xác thực transport, replay guard | ⚠️ có, nhưng `Transport.check` chỉ kiểm "có code" |
-| 2.8 | **Hạn hoàn cho khoá cross-lane** (F-3) | ❌ |
+| 2.7 | Cross-lane: khoá ở nguồn, chi ở đích, xác thực transport | **Đã xoá** cùng Arbitrum/Base (F-3 không còn) |
+| 2.8 | ~~Hạn hoàn cho khoá cross-lane~~ | không còn áp dụng |
 | 2.9 | **`notAfter` cho proof** (F-9) | ❌ (root ring đã giảm nhẹ rủi ro) |
 | 2.10 | Tối ưu gas 8,24 M → ~3,86 M | ❌ |
-| 2.11 | Kiểm kích thước ≤ EIP-170 (hiện còn 206 B) | ✅ assert trong build |
+| 2.11 | Kiểm kích thước ≤ EIP-170 (hiện 15.891 / 24.576 B) | ✅ assert trong build |
 | 2.12 | Không admin / hoặc timelock + multisig, không proxy nâng cấp tuỳ tiện | ✅ không owner; phải giữ |
 | 2.13 | Cổng phát hành (`releaseAllowed`), chặn mainnet cho tới khi audit | ✅ |
 | 2.14 | Pause/khẩn cấp | ❌ — quyết định thiết kế: pause = quyền kiểm duyệt |
 
-## 3. Tầng cross-chain
+## 3. Tầng cross-chain — **ngoài phạm vi**
 
-| # | Phải có | Repo này |
-| --- | --- | --- |
-| 3.1 | Chọn mô hình: canonical messenger (Arbitrum outbox/Base messenger) hay lock-and-mint | ⚠️ đang là lock-and-mint nội bộ lab |
-| 3.2 | Domain separation theo chain ID + địa chỉ pool đích | ✅ |
-| 3.3 | Chính sách finality (chờ L1 finalize hay N block) | ⚠️ lab dùng block tức thời |
-| 3.4 | Thanh khoản: mỗi làn phải có ETH thật; chứng minh solvency; rebalance | ❌ chưa có công cụ |
-| 3.5 | Xử lý reorg (đã có kịch bản test), timeout, retry, refund | ⚠️ `retryAcross` có, timeout không |
-| 3.6 | Phí cầu + ai trả | ❌ |
-| 3.7 | Xác minh địa chỉ bridge chính thức trước deploy | ❌ (việc vận hành) |
+Không còn mục nào ở đây là việc phải làm. Nếu sau này muốn mở lại, đây là danh sách tối
+thiểu (và là lý do bản trước bị bỏ): chọn canonical messenger hay lock-and-mint; domain
+separation; chính sách finality; thanh khoản mỗi làn + chứng minh solvency; reorg/timeout/
+retry/refund; phí cầu; xác minh địa chỉ bridge chính thức. Mọi mục trong đó đều thêm niềm
+tin vào một bên thứ ba mà code trong repo này **không** kiểm được.
 
 ## 4. Client / ví
 
@@ -86,22 +87,22 @@ giao dịch bằng ECDSA trên Ethereum hôm nay. Bán được ý tưởng này
 | # | Phải có | Repo này |
 | --- | --- | --- |
 | 5.1 | Script deploy theo chain + verify explorer | ❌ chỉ có build devnet |
-| 5.2 | Cấu hình đa làn (RPC, chain ID, bridge, token) | ✅ `testnet/networks.mjs` |
-| 5.3 | Giám sát: `outboundNative`, độ trễ proof, root sắp hết hạn, thanh khoản làn | ❌ |
+| 5.2 | Cấu hình một chain (RPC, chain ID, token) | ✅ `testnet/networks.mjs` |
+| 5.3 | Giám sát: độ trễ proof, root sắp hết hạn, độ đầy của bảng rút | ❌ |
 | 5.4 | Quản lý khoá vận hành (deployer, relayer) — multisig, không hot key | ❌ |
-| 5.5 | Runbook sự cố (reorg, cầu hỏng, proof sai) | ⚠️ có runbook ý định, chưa có on-call |
+| 5.5 | Runbook sự cố (reorg L1, proof sai) | ⚠️ có runbook ý định, chưa có on-call |
 | 5.6 | Chi phí: 1 proof ≈ 6 phút CPU trình duyệt; nếu server-side thì hạ tầng | ⚠️ đo được, chưa lập kế hoạch |
 
 ## 6. Kiểm thử và audit
 
 | # | Phải có | Repo này |
 | --- | --- | --- |
-| 6.1 | Unit + integration JS trên EVM thật (EDR) | ✅ 28 |
-| 6.2 | Forge: fuzz, invariant stateful, kịch bản sâu | ✅ 34 |
+| 6.1 | Unit + integration JS trên EVM thật (EDR) | ✅ 36 |
+| 6.2 | Forge: fuzz, invariant stateful, kịch bản sâu | ✅ 24 |
 | 6.3 | Symbolic (Halmos) cho token | ✅ 15 đường |
 | 6.4 | Echidna/Medusa chạy thật | ❌ config có, chưa chạy |
-| 6.5 | Fork test trên chain thật (Arbitrum/Base) | ❌ |
-| 6.6 | E2E testnet: nạp → chờ → proof → rút → cross-lane | ❌ |
+| 6.5 | Fork test trên Ethereum L1 | ❌ |
+| 6.6 | E2E testnet: nạp → chờ → proof → rút trên L1 | ❌ |
 | 6.7 | Kiểm âm cho circuit: giả proof, sửa publics, đổi shape | ⚠️ một phần |
 | 6.8 | Audit độc lập: circuit + verifier (chuyên gia STARK), hợp đồng, kinh tế | ❌ chưa có, bắt buộc trước tiền thật |
 | 6.9 | Bug bounty | ❌ |
@@ -125,7 +126,7 @@ Phải quyết định **trước khi viết thêm code**:
 
 1. **Statement riêng** (§1.9) — không có nó thì "mixer" vẫn là demo của NON-OS.
 2. **Tối ưu gas** (§2.10) — 8,24 M → 3,86 M mới rẻ bằng một nửa so với hiện tại.
-3. **Hạn hoàn cross-lane + `notAfter`** (§2.8, §2.9).
+3. **`notAfter` cho proof** (§2.9) — khoá cross-lane không còn nên §2.8 đã bỏ.
 4. **Testnet e2e + fork test** (§6.5, §6.6) — trước khi nói "chạy được".
 5. **Audit độc lập** (§6.8) — điều kiện cần để bật `releaseAllowed`.
 6. **Quyết định pháp lý** (§7) — trước khi có người dùng thật.
@@ -136,7 +137,7 @@ Phải quyết định **trước khi viết thêm code**:
 | Ngôn ngữ | Viết gì | Ước lượng |
 | --- | --- | --- |
 | Rust | AIR, trace, witness, Fiat–Shamir, prover build, statement riêng | 8.000–15.000 dòng (phần lớn là của upstream nếu tái dùng) |
-| Solidity | verifier adapter, pool, tree, nullifier, staking, cross-lane | 2.500–3.500 dòng (đã có **1.330** dòng sản phẩm + 2.095 dòng test/audit) |
+| Solidity | verifier adapter, pool, tree, nullifier, staking | 2.000–3.000 dòng (đã có phần lớn; xem `contracts/`) |
 | JavaScript | client, keeper, relayer, CLI, prover glue, test | 3.000–4.000 dòng (đã có **1.568** dòng pool/scripts/testnet + 1.946 dòng test) |
 | Tài liệu | spec statement, threat model, runbook, báo cáo audit | 100–200 trang |
 

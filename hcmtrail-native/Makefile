@@ -8,9 +8,9 @@ SOLC ?= solc
 help:
 	@echo "install  - npm i"
 	@echo "build    - biên dịch pool + staking (npm solc), in kích thước"
-	@echo "test     - 22 test JS"
+	@echo "test     - 36 test JS"
 	@echo "stark    - kiểm pin zk-STARK + vector (không cần toolchain)"
-	@echo "audit    - 34 test Forge (cần forge + solc 0.8.24)"
+	@echo "audit    - 24 test Forge (cần forge + solc 0.8.24)"
 	@echo "wasm     - build prover.wasm (cần rustc 1.88.0 + wasm32-unknown-unknown)"
 	@echo "proof    - proof thật end-to-end (~330 s, cần wasm)"
 	@echo "browser  - prover trong Chromium thật (cần PROVER_BROWSER=1 + libnss)"

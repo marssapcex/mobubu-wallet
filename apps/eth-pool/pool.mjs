@@ -1,7 +1,6 @@
-import { Interface, formatEther, hexlify, keccak256 } from 'ethers';
-import { ARBITRUM, ETHEREUM, ETH_LABS } from '/hcmtrail-native/testnet/networks.mjs';
-import { NO_PACKET_GAS, Stage, exitId, exitLeg, readRouteBackups, retryableBudget } from '/hcmtrail-native/pool/clearing.mjs';
+import { Interface, formatEther } from 'ethers';
 import { makeNoteCodec } from '/hcmtrail-native/testnet/notes-core.mjs';
+import { LAB_LABEL } from '/hcmtrail-native/testnet/networks.mjs';
 import { ETH, FEE_BPS, MIN_DEPOSIT, MAX_BACKUP_BYTES, MAX_KEY_LENGTH, decodeNoteKey, depositGrosses, directLeg, encodeNoteKey, json, need, parseAmount, parseProver, payoutAddress, poolDomain,
   prepareProof, privateBackup, quoteEqualBatch, quoteFee, readBackup, reservationLeg, splitDeposit, targetCount, ticketId, validateProof } from '/hcmtrail-native/pool/protocol.mjs';
 
@@ -25,17 +24,9 @@ const node = (name, content, className) => {
 };
 let config, codec, iface, context, live, stakingView, labSession;
 let mode = 'deposit', selection, busy = false, stage, continuation, cancelWorker;
-const emptyBackup = () => ({ notes: [], refunds: [], routes: [] });
-const randomWord = () => hexlify(crypto.getRandomValues(new Uint8Array(32)));
+const emptyBackup = () => ({ notes: [], refunds: [] });
 let backup = emptyBackup();
-let liquidity, queueStamp, routeStamp;
-const routeViews = new Map();
-const networkByLane = (lane) => ETH_LABS.find((n) => n.lane === lane);
-const destination = () => mode === 'solo' ? ETH_LABS.find((n) => n.slug === $('destination-select').value) : undefined;
-const across = () => {
-  const dest = destination();
-  return dest && config && dest.slug !== config.network ? dest : undefined;
-};
+let queueStamp;
 
 function sessionForLab() {
   if (labSession) return labSession;
@@ -66,31 +57,6 @@ async function tx(method, args, value = 0n, target = config) {
   return api(endpoint, { chainId: target.chainId, pool: target.pool, data: iface.encodeFunctionData(method, args), value }, target.network);
 }
 
-async function refreshLiquidity() {
-  const active = config;
-  try {
-    const book = await request('./api/liquidity');
-    const networks = new Map(book.networks.map((n) => [n.network, n]));
-    need(book.networkDomain === active.networkDomain && networks.get(active.network)?.pool === active.pool &&
-      ETH_LABS.every(({ slug, lane, labId }) => networks.get(slug)?.lane === String(lane) && networks.get(slug)?.chainId === labId),
-    'Sai cấu hình thanh khoản. Hãy tải lại trang.');
-    if (active === config) { liquidity = networks; updateWithdrawQuote(); }
-    return networks;
-  } catch (e) {
-    if (active === config) { liquidity = undefined; updateWithdrawQuote(); }
-    throw e;
-  }
-}
-
-function updateDestination() {
-  const target = destination();
-  $('source-lane').textContent = config ? `· nguồn ${config.label}` : '';
-  $('relay-choice').hidden = !target || !!across() || !config?.relayer?.eligible;
-  const label = target?.label ?? config?.label;
-  $('recipient-label').textContent = `Địa chỉ nhận ETH${label ? ` trên ${label}` : ''}`;
-  $('primary').replaceChildren(across() ? 'Tạo proof rút liên mạng' : text[mode][2], node('span', '↗'));
-}
-
 function feedback(message = '', error = false) {
   const out = $('feedback');
   out.hidden = !message;
@@ -101,7 +67,7 @@ function feedback(message = '', error = false) {
 function controls() {
   const disabled = busy || !!stage;
   for (const name of tabs) $(`tab-${name}`).disabled = disabled;
-  for (const id of ['network-select', 'destination-select', 'deposit-amount', 'note-file', 'note-key', 'import-key', 'recipient', 'withdraw-amount', 'target', 'clear-selection', 'new-batch']) {
+  for (const id of ['deposit-amount', 'note-file', 'note-key', 'import-key', 'recipient', 'withdraw-amount', 'target', 'clear-selection', 'new-batch']) {
     $(id).disabled = disabled || !config;
   }
   $('primary').disabled = disabled || !config || (mode !== 'deposit' && (!config.canProve || !backup.notes.length));
@@ -141,11 +107,9 @@ function pickMode(next) {
   $('deposit-fields').hidden = mode !== 'deposit';
   $('withdraw-fields').hidden = mode === 'deposit';
   $('batch-fields').hidden = mode !== 'smart';
-  $('destination-fields').hidden = mode !== 'solo';
   const [kicker, title] = text[mode];
   $('form-kicker').textContent = kicker;
   $('form-title').textContent = title;
-  updateDestination();
   $('withdraw-amount').placeholder = mode === 'smart' ? '0,00' : 'Toàn bộ số dư';
   $('withdraw-label').replaceChildren(mode === 'smart' ? 'Số ETH mỗi lượt trước phí' : 'Số ETH rút trước phí',
     ...(mode === 'solo' ? [node('span', ' · không bắt buộc')] : []));
@@ -155,7 +119,6 @@ function pickMode(next) {
     ? 'Mỗi địa chỉ chỉ xuất hiện một lần trong lô. Hợp đồng từ chối nhận có thể làm cả lô thất bại.' : 'Dùng địa chỉ mới mà bạn kiểm soát.';
   select(undefined, false);
   updateWithdrawQuote();
-  if (mode === 'solo' && config) refreshLiquidity().catch(() => {});
   if (mode !== 'deposit' && config && !config.canProve) feedback('Trình tạo proof chưa được build, hoặc trình duyệt này không hỗ trợ số nguyên chính xác.', true);
   else feedback('');
   controls();
@@ -295,101 +258,6 @@ function renderBackup(s) {
   controls();
 }
 
-async function getRoute(route, advance = false) {
-  const active = config;
-  const v = await api(`route/${route.id}`, advance ? { action: 'advance' } : undefined, active.network);
-  need(v.id === route.id && v.networkDomain === active.networkDomain && (!v.found || BigInt(v.gross) === route.order.gross),
-    'Lệnh không thuộc phiên lab này.');
-  if (active !== config) return v;
-  const previous = routeViews.get(route.id);
-  if (previous?.found && (!v.found || BigInt(previous.sourceStage) > BigInt(v.sourceStage) ||
-    BigInt(previous.destinationStage) > BigInt(v.destinationStage))) return previous;
-  if (!advance && previous?.destinationStage === v.destinationStage && previous?.sourceStage === v.sourceStage) v.issue ??= previous?.issue;
-  routeViews.set(route.id, v);
-  return v;
-}
-
-function routeText(route, view) {
-  const gross = route.order.gross;
-  if (!view) return 'Đang đọc trạng thái công khai…';
-  if (!view.found) return 'Chưa có lệnh được xác nhận. Note gốc vẫn có thể dùng nếu chưa tiêu.';
-  const source = BigInt(view.sourceStage), dest = BigInt(view.destinationStage);
-  if (source === Stage.Refunded) return `Đã hoàn ${fmt(gross)} ETH về note nguồn. Không thu phí rút.`;
-  if (dest === Stage.Paid) {
-    const { fee, net } = quoteFee(gross);
-    return `Đã nhận ${fmt(net)} ETH · phí ${fmt(fee)} ETH tại mạng đích.${source === Stage.Settled ? '' : ' Nguồn đang chờ xác nhận đã chi.'}`;
-  }
-  if (dest === Stage.Cancelled) return 'Đã hủy ở đích. Xử lý tiếp để hoàn về note nguồn.';
-  if (dest === Stage.Authorized) {
-    if (BigInt(view.liquidity) < gross) return `Đang chờ thanh khoản: đích còn ${fmt(view.liquidity)} ETH, cần ${fmt(gross)} ETH. Chưa thu phí rút.`;
-    if (view.issue === 'payout') return 'Đích chưa chuyển được ETH. Có thể thử lại hoặc hủy để hoàn về note.';
-    return 'Đích đã xác nhận lệnh, có thể thử chi trả hoặc hủy.';
-  }
-  return 'Nguồn đã khóa note. Đang chờ chuyển thông điệp tới đích; có thể xử lý tiếp mà không tạo proof mới.';
-}
-
-function renderRoutes() {
-  const stamp = json(backup.routes.map((r) => [r.id, routeViews.get(r.id)]));
-  if (stamp === routeStamp) return;
-  routeStamp = stamp;
-  const rows = [...backup.routes].reverse().map((r) => {
-    const v = routeViews.get(r.id);
-    const dest = networkByLane(r.order.destination);
-    const row = node('div', undefined, 'route-row');
-    row.append(node('strong', `${config.label} → ${dest.label} · ${fmt(r.order.gross)} ETH trước phí`), node('p', routeText(r, v)));
-    const id = node('code', short(r.id), 'hash');
-    id.title = r.id;
-    row.append(id);
-    if (v?.payoutTx) {
-      const paid = node('code', `Chi: ${short(v.payoutTx)}`, 'hash');
-      paid.title = v.payoutTx;
-      row.append(node('span', ' · '), paid);
-    }
-    if (!v?.found || [Stage.Settled, Stage.Refunded].includes(BigInt(v.sourceStage))) return row;
-    const actions = node('div', undefined, 'route-actions');
-    const action = (label, before = async () => {}) => {
-      const b = node('button', label, 'link-button');
-      b.type = 'button';
-      b.onclick = () => run(async () => {
-        feedback('Đang xử lý lệnh liên mạng…');
-        await before();
-        const updated = await getRoute(r, true);
-        renderRoutes();
-        await getSnapshot();
-        await refreshLiquidity().catch(() => {});
-        feedback(routeText(r, updated));
-      });
-      return b;
-    };
-    actions.append(action('Kiểm tra và xử lý tiếp'));
-    if (BigInt(v.destinationStage) === Stage.Authorized) {
-      actions.append(action('Hủy lệnh và hoàn về note', async () => {
-        const target = (await refreshLiquidity()).get(dest.slug);
-        // This independent, one-use cancellation preimage becomes public on
-        // cancellation. There are no note openings in the transaction.
-        await tx('cancelAcross', [r.order, r.cancelSecret], 0n, target);
-      }));
-    }
-    row.append(actions);
-    return row;
-  });
-  $('route-recoveries').hidden = !rows.length;
-  $('route-rows').replaceChildren(...rows);
-  controls();
-}
-
-let routeCursor = 0;
-async function refreshRoutes() {
-  const active = config;
-  const pending = backup.routes.filter(({ id }) => {
-    const v = routeViews.get(id);
-    return !v?.found || ![Stage.Settled, Stage.Refunded].includes(BigInt(v.sourceStage));
-  });
-  // Bound the number of public lookups per poll even for imported backups.
-  await Promise.allSettled(Array.from({ length: Math.min(8, pending.length) }, () => getRoute(pending[(routeCursor++) % pending.length])));
-  if (active === config) renderRoutes();
-}
-
 async function getSnapshot() {
   const active = config;
   const s = await api('snapshot');
@@ -424,10 +292,7 @@ async function poll() {
     }
   } finally { setTimeout(poll, 3600); }
   if (!busy && active && active === config) {
-    const updates = [refreshStaking()];
-    if (mode === 'solo') updates.push(refreshLiquidity());
-    if (backup.routes.length) updates.push(refreshRoutes());
-    await Promise.allSettled(updates);
+    await Promise.allSettled([refreshStaking()]);
   }
 }
 
@@ -478,7 +343,6 @@ function draftDeposit() {
       $('note-file').value = '';
       $('deposit-amount').value = '';
       updateDepositQuote();
-      renderRoutes();
       feedback(`Đã nạp ${fmt(amount)} ETH thử. Note nhận ${fmt(net)} ETH, phí ${fmt(fee)} ETH. ${short(last.hash)}.`);
     } });
 }
@@ -510,12 +374,11 @@ function newAction(s) {
   need(config.canProve && backup.notes.length, 'Cần khóa note và trình tạo proof trên máy.');
   const rows = spendable(s);
   const available = rows.reduce((v, row) => v + row.note.value, 0n);
-  const dest = across();
-  const recipient = dest ? $('recipient').value : payoutAddress($('recipient').value, config.pool, config.staking);
+  const recipient = payoutAddress($('recipient').value, config.pool, config.staking);
   const pasted = $('withdraw-amount').value.trim();
   const amount = mode === 'solo' && !pasted ? available : parseAmount(pasted);
   need(amount > 0n, 'Note chưa có số dư sử dụng được.');
-  if (mode === 'solo') return { recipient, destination: dest, amount, left: amount, sent: 0n, netSent: 0n };
+  if (mode === 'solo') return { recipient, amount, left: amount, sent: 0n, netSent: 0n };
   const history = s.history.filter((r) => r.amount === String(amount));
   const active = s.batches.find((r) => r.amount === String(amount));
   need(!selection || active && key(selection) === key(active), 'Lô đã đóng. Chọn lại trước khi tạo proof.');
@@ -540,20 +403,9 @@ async function prepareAndSend(action, s) {
   }
   const row = rows[0];
   const value = row.note.value < action.left ? row.note.value : action.left;
-  const refund = action.terms || action.destination ? codec.openNote(ETH, value) : null;
-  let route, leg;
-  if (action.destination) {
-    const target = (await refreshLiquidity()).get(action.destination.slug);
-    need(BigInt(target.free) >= action.left, `${action.destination.label} chưa đủ thanh khoản tự do cho khoản rút này. Chưa khóa note.`);
-    const cancelSecret = randomWord();
-    const order = { source: BigInt(config.lane), destination: action.destination.lane, gross: value,
-      recipient: payoutAddress(action.recipient, target.pool, target.staking), refundOwner: refund.ownerCommit,
-      cancelHash: keccak256(cancelSecret), salt: randomWord() };
-    route = { order, cancelSecret, refundLeaf: refund.leaf, id: exitId(config.networkDomain, order) };
-    leg = exitLeg(config.domain, config.networkDomain, order);
-  } else {
-    leg = refund ? reservationLeg(config.domain, action.terms, value, refund.ownerCommit) : directLeg(action.recipient, value, config.staking);
-  }
+  const refund = action.terms ? codec.openNote(ETH, value) : null;
+  const leg = refund ? reservationLeg(config.domain, action.terms, value, refund.ownerCommit)
+    : directLeg(action.recipient, value, config.staking);
   feedback('Đang kiểm tra cây note công khai…');
   need(codec.rebuildRoot(s.leaves) === s.root, 'Cây note công khai không khớp root, chưa gửi giao dịch.');
   const plan = prepareProof(codec, s, row, leg);
@@ -561,34 +413,9 @@ async function prepareAndSend(action, s) {
   const raw = await prove(plan);
   const { proof, spend, change } = validateProof(codec, plan, raw.proof, parseProver(raw.publicAndChange));
   const newNotes = { notes: [...backup.notes, ...change, ...(refund ? [refund] : [])],
-    refunds: [...backup.refunds, ...(action.terms ? [{ terms: action.terms, leaf: refund.leaf, nullifier: spend.nullifiers[0] }] : [])],
-    routes: [...backup.routes, ...(route ? [route] : [])] };
+    refunds: [...backup.refunds, ...(action.terms ? [{ terms: action.terms, leaf: refund.leaf, nullifier: spend.nullifiers[0] }] : [])] };
   const send = async () => {
     feedback('Đang gửi proof công khai lên devnet…');
-    if (route) {
-      const { order } = route;
-      // Retry or recover after an uncertain response without spending the note again.
-      let status = await getRoute(route).catch(() => undefined);
-      if (!status?.found) {
-        const arb = order.source === ETHEREUM && order.destination === ARBITRUM;
-        const bid = arb ? config.arbitrumPacketGas : NO_PACKET_GAS;
-        try {
-          const receipt = await tx('withdrawAcross', [proof, spend, order, bid], arb ? retryableBudget(bid) : 0n);
-          need(receipt.id === route.id, 'Mã lệnh không khớp. Giữ khóa note để khôi phục.');
-        } catch (e) {
-          status = await getRoute(route).catch(() => undefined);
-          if (!status?.found) throw e;
-        }
-      }
-      backup = newNotes;
-      action.left -= value;
-      continuation = action.left > 0n ? action : undefined;
-      const rest = continuation ? ` Còn ${fmt(action.left)} ETH chưa khóa.` : '';
-      const next = await getRoute(route, true).catch(() => undefined);
-      renderRoutes();
-      feedback(`${next ? routeText(route, next) : 'Đã gửi lệnh. Mở lại khóa note để kiểm tra và xử lý tiếp.'}${rest}`);
-      return;
-    }
     const receipt = refund ? await tx('reserve', [proof, spend, action.terms, value, refund.ownerCommit])
       : await tx('withdraw', [proof, spend, action.recipient, value]);
     backup = newNotes;
@@ -609,14 +436,6 @@ async function prepareAndSend(action, s) {
     return;
   }
   const changeValue = change.reduce((sum, n) => sum + n.value, 0n);
-  if (route) {
-    const { fee, net } = quoteFee(value);
-    showStage({ title: 'Lưu khóa theo dõi và hoàn note',
-      details: `${config.label} → ${action.destination.label}. Khóa ${fmt(value)} ETH; phí khi trả ${fmt(fee)} ETH; nhận ${fmt(net)} ETH tại ${short(route.order.recipient)}. Note dư ${fmt(changeValue)} ETH. Gas thử trả riêng. Thanh khoản không được đặt trước.`,
-      backup: newNotes, send, confirm: 'Đã lưu khóa · Gửi lệnh liên mạng ↗' });
-    feedback('Proof đã sẵn sàng. Chưa khóa note hay gửi giao dịch.');
-    return;
-  }
   showStage({ title: refund ? 'Lưu note để có thể hoàn' : 'Lưu note tiền dư',
     details: `${refund ? `Giữ chỗ ${fmt(value)} ETH, không thu phí lúc giữ.` : `Nhận ${fmt(leg.amount)} ETH, phí ${fmt(leg.fee)} ETH.`} Đích ${short(action.recipient)}. Tiền dư vào note: ${fmt(changeValue)} ETH.`,
     backup: newNotes, send, confirm: refund ? 'Đã lưu note · Xác nhận giữ chỗ ↗' : 'Đã lưu note · Rút ETH thử ↗' });
@@ -634,11 +453,9 @@ $('operation').onsubmit = (event) => {
   });
 };
 async function openBackup(data) {
-  const network = ETH_LABS.find((n) => n.labId === data?.chainId);
-  need(network, 'Khóa không thuộc ba mạng lab hiện tại.');
-  await connectNetwork(network.slug, data);
+  need(data?.chainId === config?.chainId, 'Khóa không thuộc pool Ethereum L1 của lab này.');
+  await connectLab(data);
   await getSnapshot();
-  await Promise.allSettled([refreshLiquidity(), refreshRoutes()]);
   feedback('Đã mở khóa note trên thiết bị. Kiểm tra địa chỉ nhận trước khi rút.');
 }
 
@@ -660,8 +477,7 @@ $('note-file').onchange = () => run(async () => {
   try { data = JSON.parse(await file.text()); } catch { throw new Error('File note không hợp lệ.'); }
   await openBackup(data);
 });
-const stagedBackup = () => ({ ...privateBackup(context, stage.backup.notes, stage.backup.refunds),
-  ...(stage.backup.routes.length ? { networkDomain: config.networkDomain, routes: stage.backup.routes } : {}) });
+const stagedBackup = () => privateBackup(context, stage.backup.notes, stage.backup.refunds);
 $('copy-note').onclick = async () => {
   if (!stage || busy) return;
   const expected = stage;
@@ -729,16 +545,6 @@ for (const [i, name] of tabs.entries()) {
   };
 }
 
-function updateDestinationHint(gross) {
-  const text = $('destination-hint');
-  const dest = across();
-  const available = dest && liquidity?.get(dest.slug)?.free;
-  const shortfall = gross !== undefined && available !== undefined && gross > BigInt(available);
-  text.classList.toggle('short', shortfall);
-  text.textContent = !dest ? 'Rút cùng mạng từ số dư note.' : available === undefined ? 'Đang đọc thanh khoản tự do tại đích…'
-    : `${dest.label} còn ${fmt(available)} ETH thanh khoản tự do.${shortfall ? ' Không đủ cho khoản trước phí.' : ' Không đặt chỗ trước.'}`;
-}
-
 function updateDepositQuote() {
   const out = $('deposit-quote'), field = $('deposit-amount').value.trim();
   if (!field) { out.textContent = 'Tối thiểu 0,01 ETH trước phí. Phí 0,09% vào staking; gas thử trả riêng.'; return; }
@@ -753,7 +559,6 @@ function updateDepositQuote() {
 function updateWithdrawQuote() {
   if (mode === 'deposit') return;
   const text = $('withdraw-amount-hint'), field = $('withdraw-amount').value.trim();
-  updateDestinationHint();
   try {
     const rows = mode === 'solo' && live?.leaves && backup.notes.length ? spendable(live) : [];
     const available = rows.reduce((n, r) => n + r.note.value, 0n);
@@ -763,7 +568,6 @@ function updateWithdrawQuote() {
       return;
     }
     const gross = field ? parseAmount(field) : available;
-    updateDestinationHint(gross);
     const title = `Trước phí ${fmt(gross)} ETH`;
     if (mode === 'solo' && rows.length) {
       if (gross > available) { text.textContent = 'Số ETH vượt số dư note dùng được.'; return; }
@@ -775,7 +579,7 @@ function updateWithdrawQuote() {
         left -= part;
         ++count;
       }
-      text.textContent = `${title} · phí ${fmt(fee)} ETH · nhận ${fmt(gross - fee)} ETH · ${count} ${across() ? 'lệnh' : 'giao dịch rút'}. Gas thử trả riêng.`;
+      text.textContent = `${title} · phí ${fmt(fee)} ETH · nhận ${fmt(gross - fee)} ETH · ${count} giao dịch rút. Gas thử trả riêng.`;
       return;
     }
     if (mode === 'smart') {
@@ -792,15 +596,6 @@ function updateWithdrawQuote() {
 $('deposit-amount').oninput = updateDepositQuote;
 $('withdraw-amount').oninput = updateWithdrawQuote;
 $('target').oninput = updateWithdrawQuote;
-$('destination-select').onchange = () => {
-  $('recipient').value = '';
-  continuation = undefined;
-  updateDestination();
-  updateWithdrawQuote();
-  controls();
-  refreshLiquidity().catch(() => {});
-};
-
 function renderStaking(s) {
   if (s.chainId !== config.chainId || (stakingView && s.block < stakingView.block)) return;
   stakingView = s;
@@ -852,37 +647,26 @@ for (const [button, action] of [['stake-add', 'stake'], ['stake-exit', 'exit']])
 $('stake-withdraw').onclick = () => doStake('withdraw', () => ({ amount: stakingView.position.withdrawable }));
 $('claim-rewards').onclick = () => doStake('claim', () => ({ to: $('claim-recipient').value }));
 
-async function connectNetwork(slug, data) {
-  const selected = ETH_LABS.find((n) => n.slug === slug);
-  need(selected, 'Mạng lab không hỗ trợ.');
-  const initial = await api('config', null, slug);
-  need(initial.chainId === selected.labId && initial.network === slug && initial.feeBps === FEE_BPS.toString() &&
-    initial.domain === poolDomain(initial.chainId, initial.pool) && initial.lane === String(selected.lane) &&
-    /^0x[0-9a-f]{64}$/.test(initial.networkDomain) && initial.releasePolicy?.releaseAllowed === false, 'Sai cấu hình mạng ETH thử.');
-  // An already-running lab from before HCMT integration serves LAB only.
-  const stakeSymbol = initial.stakeSymbol ?? 'LAB';
-  const validToken = initial.stakeSymbol === undefined || (slug === 'ethereum'
-    ? stakeSymbol === 'HCMT' && initial.stakeSupply === String(hcmtSupply)
-    : stakeSymbol === 'LAB' && initial.stakeSupply === null);
-  need(validToken, 'Sai cấu hình token staking lab.');
+/// One chain, one pool: the lab serves Ethereum L1 only.
+async function connectLab(data) {
+  const initial = await api('config');
+  need(initial.network === 'ethereum' && initial.feeBps === FEE_BPS.toString() &&
+    initial.domain === poolDomain(initial.chainId, initial.pool) &&
+    initial.stakeSymbol === 'HCMT' && initial.stakeSupply === String(hcmtSupply) &&
+    initial.releasePolicy?.releaseAllowed === false, 'Sai cấu hình pool Ethereum L1.');
   const nextContext = { chainId: initial.chainId, pool: initial.pool, domain: initial.domain };
   let nextBackup = emptyBackup();
   if (data) {
-    try {
-      const read = readBackup(data, nextContext, codec);
-      nextBackup = { ...read, routes: readRouteBackups(data, initial, read.notes) };
-    } catch { throw new Error('Khóa note không hợp lệ hoặc thuộc phiên lab khác.'); }
+    try { nextBackup = readBackup(data, nextContext, codec); }
+    catch { throw new Error('Khóa note không hợp lệ hoặc thuộc phiên lab khác.'); }
   }
-  const nextInterface = new Interface(initial.abi);
-  const changed = config?.network !== slug || config.pool !== initial.pool;
-  config = { ...initial, stakeSymbol, label: selected.label, canProve: initial.wasm && typeof JSON.rawJSON === 'function' && typeof WebAssembly === 'object' };
+  const changed = config?.pool !== initial.pool;
+  config = { ...initial, label: LAB_LABEL, canProve: initial.wasm && typeof JSON.rawJSON === 'function' && typeof WebAssembly === 'object' };
   context = nextContext;
-  iface = nextInterface;
+  iface = new Interface(initial.abi);
   backup = nextBackup;
-  live = liquidity = undefined;
-  queueStamp = routeStamp = undefined;
-  routeViews.clear();
-  routeCursor = 0;
+  live = undefined;
+  queueStamp = undefined;
   stakingView = undefined;
   continuation = undefined;
   if (changed) select();
@@ -891,30 +675,20 @@ async function connectNetwork(slug, data) {
   $('note-key').value = '';
   $('note-file').value = '';
   $('note-status').textContent = 'Khóa chỉ được đọc trên thiết bị; không nhập private key của ví.';
-  $('network-select').value = slug;
-  $('destination-select').replaceChildren(...ETH_LABS.map((n) => {
-    const opt = node('option', n.slug === slug ? `${n.label} · cùng mạng` : n.label);
-    opt.value = n.slug;
-    return opt;
-  }));
-  $('destination-select').value = slug;
-  updateDestination();
-  renderRoutes();
   updateWithdrawQuote();
   $('pool-address').textContent = config.pool;
   $('staking-address').textContent = config.staking;
-  $('stake-symbol').textContent = stakeSymbol;
-  $('stake-token-symbol').textContent = stakeSymbol;
+  $('stake-symbol').textContent = 'HCMT';
+  $('stake-token-symbol').textContent = 'HCMT';
   $('stake-token-address').textContent = config.stakeToken ?? '—';
+  $('relay-choice').hidden = !config.relayer?.eligible;
   $('relayer-policy').hidden = !config.relayer;
   if (config.relayer) $('relayer-policy').textContent = `Relayer cần ${fmt(config.relayer.minStake)} HCMT đang stake. ` +
     `Tối đa 50% phần phí rút, không quá ${fmt(config.relayer.rewardCap)} ETH mỗi lần chi, kể cả một lô. Không tăng phí người rút. ` +
     'Không gửi khóa note cho relayer.';
-  $('stake-amount-label').textContent = `Số ${stakeSymbol}`;
-  $('open-staking').replaceChildren(`Tạo ví thử · nhận 100 ${stakeSymbol} `, node('span', '↗'));
-  $('staking-token-note').textContent = stakeSymbol === 'HCMT'
-    ? 'HCMT thử: 100.000 token được cấp một lần; ví thử nhận qua chuyển token, không mint thêm.'
-    : 'LAB chỉ là token thử, không phải HCMT.';
+  $('stake-amount-label').textContent = 'Số HCMT';
+  $('open-staking').replaceChildren('Tạo ví thử · nhận 100 HCMT ', node('span', '↗'));
+  $('staking-token-note').textContent = 'HCMT thử: 100.000 token được cấp một lần; ví thử nhận qua chuyển token, không mint thêm.';
   $('source').hidden = !config.wasm;
   if (changed) {
     $('recipient').value = '';
@@ -922,21 +696,16 @@ async function connectNetwork(slug, data) {
     $('staking-user').hidden = true;
     stakeFeedback('');
   }
-  await Promise.allSettled([refreshStaking(), ...(mode === 'solo' ? [refreshLiquidity()] : []), api('state').then(renderState)]);
-  need(live, 'Không đọc được trạng thái pool mới.');
+  await Promise.allSettled([refreshStaking(), api('state').then(renderState)]);
+  need(live, 'Không đọc được trạng thái pool.');
   controls();
 }
-
-$('network-select').onchange = () => run(async () => {
-  try { await connectNetwork($('network-select').value); feedback(''); }
-  finally { $('network-select').value = config.network; }
-});
 
 try {
   const r = await fetch('./poseidon.sol');
   need(r.ok && globalThis.crypto?.getRandomValues, 'Không thể khởi tạo trình tạo note an toàn.');
   codec = makeNoteCodec(await r.text(), (n) => crypto.getRandomValues(new Uint8Array(n)));
-  await connectNetwork('ethereum');
+  await connectLab();
   await poll();
 } catch {
   feedback('Không khởi tạo được phiên ETH Pool mới. Hãy mở lại preview ETH Vault đang chạy. Note thử của phiên cũ không dùng ở đây.', true);

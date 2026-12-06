@@ -1,6 +1,6 @@
 # Verifier chi note ETH — pin của lab
 
-Một mã [ETH pool](ETH-POOL.md) chạy trên ba VM có cây note độc lập và [quyết toán liên mạng](ETH-CLEARING.md) chỉ bằng thông điệp. **Không phát hành tiền thật.** Staking là hợp đồng riêng nhận phí ETH, không cấp quyền chi note.
+Một mã [ETH pool](ETH-POOL.md) chạy trên **một** VM Ethereum L1, một cây note, không có đường liên mạng. **Không phát hành tiền thật.** Staking là hợp đồng riêng nhận phí ETH, không cấp quyền chi note.
 
 - Commitment và Merkle tree dùng Poseidon Goldilocks; mỗi deployment có cây riêng. `NativeNoteDepositsCore` chỉ nhận ETH (asset = 0); nạp lô cộng đúng `msg.value` sau phí. Join–split kiểm bảo toàn theo số nguyên qua 37 public limbs, root do pool công bố, nullifier, change, miền chế độ, hai trường địa chỉ và `notBefore`. Rút riêng ràng buộc địa chỉ staking bất biến cùng đúng mức phí trong public limbs.
 - [`NativeStark.sol`](../contracts/vault/NativeStark.sol) kiểm NOXP format 7, protocol 1, tối đa 128.000 byte, image `4364151e9f54797f3bbf9c8d28465f5a7dcf8ca1aafa9c9b48eb43cedf4e2429`, params `ccba76ed5748b5ee54dfd62935fd1d10998b5c0f84e35a9dc899905cfb1eadb5`. Upstream công bố khoảng 80,1 bit cổ điển ở vòng fold giới hạn, không phải chuẩn >=256 bit. HCFR v2 không thay verifier.

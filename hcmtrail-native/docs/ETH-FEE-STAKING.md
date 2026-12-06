@@ -1,12 +1,12 @@
 # Stake HCMT, nhận phí bằng ETH
 
-[`EthShieldedPool`](../contracts/ethereum/EthShieldedPool.sol) tạo một [`EthFeeStaking`](../contracts/ethereum/EthFeeStaking.sol) riêng cho từng deployment. Staking nhận phí **0,09% khi nạp và 0,09% khi rút** từ pool trên cùng mạng. Rút liên mạng hạch toán phí ở **mạng chi trả**, không thu thêm ở nguồn. Trên Ethereum lab, khi ví đủ điều kiện [relayer](ETH-RELAYER.md) thực hiện chi trả, một phần phí rút được ghi tín dụng relayer có trần; chỉ phần còn lại chia theo kỳ 30 ngày. Phí nạp không có tín dụng này. Không dùng ETH gốc trong note để chia thưởng. Địa chỉ token stake được ghim lúc deploy và không thay đổi được. Vault vẫn chỉ nhận ETH để tạo note.
+[`EthShieldedPool`](../contracts/ethereum/EthShieldedPool.sol) tạo một [`EthFeeStaking`](../contracts/ethereum/EthFeeStaking.sol) riêng cho từng deployment trên **Ethereum L1**. Staking nhận phí **0,09% khi nạp và 0,09% khi rút** từ chính pool đó; không có mạng thứ hai để hạch toán phí. Trên Ethereum lab, khi ví đủ điều kiện [relayer](ETH-RELAYER.md) thực hiện chi trả, một phần phí rút được ghi tín dụng relayer có trần; chỉ phần còn lại chia theo kỳ 30 ngày. Phí nạp không có tín dụng này. Không dùng ETH gốc trong note để chia thưởng. Địa chỉ token stake được ghim lúc deploy và không thay đổi được. Vault vẫn chỉ nhận ETH để tạo note.
 
 ## HCMT: đúng 100.000 token, cấp một lần
 
 - [`HcmtToken`](../contracts/ethereum/HcmtToken.sol) là ERC-20, ký hiệu **HCMT**, 18 chữ số thập phân. Constructor cấp toàn bộ `100_000 × 10^18` đơn vị cho `initialHolder` khác địa chỉ 0 và ghi một sự kiện `Transfer` từ địa chỉ 0. Không có quyền mint cần thu hồi: sau deploy không có owner, minter, hàm mint/burn hay cơ chế nâng cấp.
 - **Ethereum lab (`31337`)** stake HCMT. Ví thử nhận 100 HCMT **qua chuyển token từ quỹ đã cấp lúc deploy**, không tăng tổng cung. Preview không yêu cầu khóa hay ví thật.
-- **Base và Arbitrum lab** dùng fixture LAB cho các quỹ phí độc lập. Không mint thêm HCMT trên hai VM này, không gộp thưởng hay stake liên mạng. Chưa có deployment công khai, token bọc hoặc cầu nối HCMT. Mỗi lần dựng lab là một mô phỏng mới, không phải phát hành thật.
+- **Không còn VM thứ hai.** Bản trước dùng fixture LAB cho các quỹ phí ở hai làn rollup; phần đó đã bị xoá cùng toàn bộ đường liên mạng. Chưa có deployment công khai, token bọc hoặc cầu nối HCMT. Mỗi lần dựng lab là một mô phỏng mới, không phải phát hành thật.
 
 ## Chu kỳ 30 ngày
 

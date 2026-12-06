@@ -5,7 +5,7 @@ import { deployEthPool } from '../pool/local.mjs';
 import { startLabRelayer } from '../pool/relayer.mjs';
 import { ETH, abi, directLeg, quoteEqualBatch, quoteFee, reservationLeg, statement } from '../pool/protocol.mjs';
 import { openNote } from '../testnet/notes.mjs';
-import { sent, opts } from './message-driver.mjs';
+import { opts, sent } from './evm-helpers.mjs';
 
 const wei = parseEther;
 const address = (i) => getAddress(toBeHex(0xb00000n + BigInt(i), 20));

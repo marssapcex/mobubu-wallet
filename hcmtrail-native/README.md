@@ -1,9 +1,13 @@
 # HCMTrail ETH Vault V3 — lab
 
-Pool ETH native có note riêng tư, phí **9 bps**, chạy trên ba làn lab (Ethereum `31337`,
-Arbitrum `31338`, Base `31339`), cộng staking HCMT và relayer có cap. Proof là **zk-STARK**
-(Goldilocks, không trusted setup), verifier Solidity kiểm trên chain, prover chạy off-chain
-trong Web Worker.
+Pool ETH native có note riêng tư, phí **9 bps**, **chỉ trên Ethereum L1** (lab: chain
+`31337`), cộng staking HCMT và relayer có cap. Proof là **zk-STARK** (Goldilocks, không
+trusted setup), verifier Solidity kiểm trên chain, prover chạy off-chain trong Web Worker.
+
+**Không có Arbitrum, Base hay bất kỳ làn thứ hai nào.** Bản trước có sáu tuyến rút liên mạng
+qua hai rollup; toàn bộ phần đó (hợp đồng, thông điệp, test, tài liệu) **đã bị xoá**: nó nhân
+đôi bề mặt audit và buộc người dùng tin vào sequencer/bridge tập trung của hai rollup — một
+niềm tin không thể chứng minh bằng code trong repo này.
 
 Đây là **lab**, không phải bản phát hành: `pool/release-policy.mjs → releaseAllowed: false`,
 `scripts/build-pool-wasm.sh` chỉ chấp nhận `--legacy-devnet`, và proof hiện tại là statement
@@ -14,14 +18,14 @@ trong Web Worker.
 
 | Lớp | Tornado Cash | Repo này | Trạng thái |
 | --- | --- | --- | --- |
-| 1. Hợp đồng | `contracts/Tornado.sol`, `ETHTornado.sol`, `MerkleTreeWithHistory.sol` | [`contracts/ethereum/`](contracts/ethereum) `EthShieldedPool`, `EthPoolState`, `EthNetworkState`, `EthFeeStaking`, `HcmtToken`, `RollupMessageTransport` + [`contracts/vault/`](contracts/vault) note tree/deposits | ✅ viết + test |
-| 1b. Bảng rút | (không có) | [`pool/board.mjs`](pool/board.mjs) + `reserve`/`executeBatch`: mỗi bảng **3–30 ghế**, cùng mệnh giá, cùng net, relayer tự chi khi đầy — [docs/ETH-BOARD.md](docs/ETH-BOARD.md) | ✅ 5 test |
+| 1. Hợp đồng | `contracts/Tornado.sol`, `ETHTornado.sol`, `MerkleTreeWithHistory.sol` | [`contracts/ethereum/`](contracts/ethereum) `EthShieldedPool`, `EthPoolState`, `EthFeeStaking`, `HcmtToken` + [`contracts/vault/`](contracts/vault) note tree/deposits | ✅ viết + test |
+| 1b. Bảng rút | (không có) | [`pool/board.mjs`](pool/board.mjs) + `reserve`/`executeBatch`: mỗi bảng **3–30 ghế**, cùng mệnh giá, cùng net, relayer tự chi khi đầy — [docs/ETH-BOARD.md](docs/ETH-BOARD.md) | ✅ 13 test |
 | 2. Circuit/AIR | `circuits/withdraw.circom`, `merkleTree.circom` (Circom) | **Rust AIR upstream** (`STARKs/stark_proofs/src/shield/join/*`) — **không vendor source**, chỉ vendor chương trình đã biên dịch | ⚠️ dùng của NON-OS |
 | 3. Verifier chương trình | `contracts/Verifier.sol` (snarkjs sinh) | [`contracts/vendor/nonos/`](contracts/vendor/nonos) `StarkProofReader`, `NbStraightEvaluatorAt`, `WalkNb_A`, `chunk0..2.hex` + [`contracts/vault/NativeStark.sol`](contracts/vault/NativeStark.sol) (ghim image/params/offset) | ✅ vendored MIT, ghim hash |
 | 4. Chương trình + vector | — | [`contracts/vendor/nonos/spec/not-before/`](contracts/vendor/nonos/spec/not-before): `program.bin`, `image.bin`, `blob0/1.bin`, `params.json`, và **một proof thật 94,7 KB** + `request/publics` | ✅ commit, `npm run check:stark` |
 | 5. Prover | `src/` + snarkjs | [`pool/prover-wasm.rs`](pool/prover-wasm.rs) (shim Rust 57 dòng) + [`pool/wasm.mjs`](pool/wasm.mjs) + [`apps/eth-pool/proof-worker.mjs`](../apps/eth-pool/proof-worker.mjs) (Web Worker, ở gốc repo) | ⚠️ **`prover.wasm` không nằm trong git** — build cần rustc 1.88.0 |
 | 6. Client/CLI | `src/cli.js`, `config.js` | [`pool/`](pool) (`protocol.mjs`, `local.mjs`, `view.mjs`, `keeper`, `relayer`, `cli.mjs`) + UI ở gốc repo [`apps/eth-pool/`](../apps/eth-pool) | ✅ module + CLI (`npx hcmtrail`) |
-| 7. Test/Deploy | `test/`, `migrations/` | [`test/`](test) (28 test JS + fixtures), [`audit/solidity/`](audit/solidity) (34 test Forge), `scripts/build-vault.mjs` | ✅; deploy thật chưa có |
+| 7. Test/Deploy | `test/`, `migrations/` | [`test/`](test) (36 test JS + fixtures), [`audit/solidity/`](audit/solidity) (24 test Forge), `scripts/build-vault.mjs` | ✅; deploy thật chưa có |
 
 Khác biệt cốt lõi so với Tornado: Tornado commit **source circuit** và Verifier do snarkjs
 sinh. Ở đây source circuit nằm ở repo Rust riêng (AGPL-3.0), repo này chỉ commit **chương
@@ -32,16 +36,15 @@ trình đã biên dịch + vector**, nên nhìn vào repo không thấy `*.circo
 
 ```
 contracts/
-  ethereum/   EthShieldedPool · EthPoolState · EthNetworkState · EthFeeStaking · HcmtToken
-              RollupMessageTransport
+  ethereum/   EthShieldedPool · EthPoolState · EthFeeStaking · HcmtToken
   vault/      NativeNoteDeposits · NativeNoteTree · NativeStark
   vendor/nonos/  verifier MIT + chunk0..2.hex + spec/not-before (chương trình + vector)
   research/stark256/  FRI nghiên cứu (không dùng cho tiền thật)
 pool/         protocol · local · view · keeper · relayer · cli · release-policy · wasm · prover-wasm.rs
 # (gốc repo, ngoài thư mục này)
 apps/eth-pool/  proof-worker.mjs (Web Worker, 18 dòng) + pool.mjs + index.html
-test/         *.test.mjs (28: pool, staking, token, relayer, clearing, 256-FRI, note-tree, cli) + fixtures/*.sol
-audit/        solidity/ (34 test Forge, 3 campaign) + CHECKLIST.md + medusa/echidna config
+test/         *.test.mjs (36: pool, board, staking, token, relayer, 256-FRI, note-tree, cli) + fixtures/*.sol
+audit/        solidity/ (24 test Forge, 3 campaign) + CHECKLIST.md + medusa/echidna config
 docs/         AUDIT-SOLIDITY · HANDOFF-STARK · HANDOVER · ETH-POOL · ETH-FEE-STAKING · …
 scripts/      build-vault.mjs (npm solc) · build-pool-wasm.sh (rustc 1.88.0) · check-stark-pins
 ```
@@ -50,8 +53,8 @@ scripts/      build-vault.mjs (npm solc) · build-pool-wasm.sh (rustc 1.88.0) ·
 
 ```bash
 npm i
-npm run build:pool:legacy      # 40.957 B init+args · 24.504 B runtime · 8.731 B staking
-npm test                       # 41/41 (đã đo: ~150–190 s)
+npm run build:pool:legacy      # 30.240 B init+args · 15.891 B runtime · 8.843 B staking
+npm test                       # 36/36 (đã đo: ~110 s)
 npm run check:stark            # sha256 mọi pin + đối chiếu 37 word, không cần toolchain
 ```
 
@@ -71,7 +74,7 @@ npx hcmtrail status --rpc <url> --pool 0x…       # cần RPC
 Tuỳ chọn (cần cài thêm):
 
 ```bash
-# 34 test Solidity (cần Foundry + solc 0.8.24)
+# 24 test Solidity (cần Foundry + solc 0.8.24)
 forge test --root . --match-path 'audit/solidity/*' --no-match-contract '^StatefulInvariantTest$'
 
 # proof thật end-to-end (cần rustc 1.88.0 + wasm32-unknown-unknown)
@@ -84,7 +87,8 @@ PROVER_BROWSER=1 CHROMIUM_LIBS=<dir chứa libnss3.so> npm run test:prover:brows
 
 ## Trạng thái và giới hạn
 
-- Solidity: **34 test Forge + 41 test JS**, coverage 75/83 hàm / 513/586 dòng (87,5%).
+- Solidity: **24 test Forge + 36 test JS**. Coverage từng đo 87,5% (75/83 hàm, 513/586 dòng)
+  *trước* khi bỏ phần liên mạng; chưa đo lại vì sandbox bàn giao không có Foundry.
 - Bảng rút: 3–30 ghế, mỗi bảng một mệnh giá; **6 ghế 1,1 ETH = 309.773 gas**,
   **30 ghế 0,1 ETH = 1.262.981 gas** trong một giao dịch. Một ví lấp được cả bảng —
   chain không phân biệt được với 6 người, nên UI chỉ hiện "ghế", không hiện "người"
@@ -96,18 +100,19 @@ PROVER_BROWSER=1 CHROMIUM_LIBS=<dir chứa libnss3.so> npm run test:prover:brows
   Merkle 32 tầng chứ không phải verifier. Join chắc chắn revert (trùng địa chỉ nhận) giờ tốn
   **61.350** gas thay vì ~5 M: kiểm tra trước khi hash.
 - F-7 **đã sửa**: root chỉ sống 100 lần publish (giống Tornado), proof trên root cũ bị
-  `UnknownRoot`. Đổi lại runtime pool là **24.504 B**, chỉ còn **72 B** dưới trần EIP-170
-  — mọi thay đổi tiếp theo phải đo lại kích thước trước khi thêm code.
+  `UnknownRoot`. Runtime pool sau khi bỏ liên mạng còn **15.891 B**, cách trần EIP-170
+  (24.576 B) gần 8,7 KB — có chỗ cho tính năng mới, nhưng vẫn phải đo lại trước mỗi commit.
 - zk-STARK: verifier + chương trình + vector đã ghim và kiểm bằng hash; prover phải tự build.
 - **Chưa có**: statement riêng cho HCMTrail (batch clearing + luật 9 bps), tối ưu gas
-  (8,24 M → mục tiêu 3,86 M), hạn hoàn cho khoá cross-lane (F-3), `notAfter` cho proof
-  (F-9), chạy Echidna/Medusa, test trên chain thật, audit độc lập.
+  (8,24 M → mục tiêu 3,86 M), `notAfter` cho proof (F-9), chạy Echidna/Medusa, test trên
+  chain thật, audit độc lập. Hợp đồng chỉ chấp nhận chain ID lab `31337`; mọi chain ID công
+  khai (1, 11155111, …) bị từ chối ngay trong constructor.
 - Chi tiết: [docs/AUDIT-SOLIDITY.md](docs/AUDIT-SOLIDITY.md),
   [audit/CHECKLIST.md](audit/CHECKLIST.md), [docs/HANDOVER.md](docs/HANDOVER.md).
 
 ## Tài liệu
 
-[Bảng rút](docs/ETH-BOARD.md) · [Luồng sáu chiều](docs/ETH-CLEARING.md) · [Runbook khoá note](docs/ETH-POOL.md) ·
+[Bảng rút](docs/ETH-BOARD.md) · [Runbook khoá note](docs/ETH-POOL.md) ·
 [Staking](docs/ETH-FEE-STAKING.md) · [Relayer + lô 20 địa chỉ](docs/ETH-RELAYER.md) ·
 [Verifier pins](docs/VAULTS.md) · [HCFR v2 nghiên cứu](docs/ETH-POOL-STARK256.md) ·
 [Bàn giao](docs/HANDOVER.md) · [Cần gì để dựng mixer](docs/BUILD-A-MIXER.md) ·

@@ -99,7 +99,7 @@ sha256sum contracts/vendor/nonos/chunk*.hex | cut -c1-16
 
 # 2. Solidity vẫn xanh
 ./build/audit/bin/forge test --offline --use "$PWD/build/audit/bin/solc" --threads 1 \
-  --no-match-contract '^StatefulInvariantTest$' --summary      # 34 test
+  --no-match-contract '^StatefulInvariantTest$' --summary      # 24 test
 
 # 3. verifier thật vẫn nhận proof thật
 npm run test:pool:key          # ~330 s, proof ~95 KB, withdraw ~8,2 M gas
@@ -108,7 +108,7 @@ npm run test:pool:key          # ~330 s, proof ~95 KB, withdraw ~8,2 M gas
 PROVER_BROWSER=1 CHROMIUM_LIBS=<libnss> npm run test:prover:browser
 
 # 5. JS suite
-npm test                       # 22 test
+npm test                       # 36 test
 ```
 
 ## 6. Hai điều không phải viết lại

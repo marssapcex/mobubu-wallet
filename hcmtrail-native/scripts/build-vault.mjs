@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getBytes, Interface, keccak256, ZeroAddress, ZeroHash } from 'ethers';
+import { getBytes, Interface, keccak256, ZeroAddress } from 'ethers';
 import { compileSolidity } from './compile.mjs';
 import { requireEthPoolRelease } from '../pool/release-policy.mjs';
 
@@ -14,7 +14,6 @@ const stakingPath = 'contracts/ethereum/EthFeeStaking.sol';
 const hcmtPath = 'contracts/ethereum/HcmtToken.sol';
 const poolFixture = 'test/fixtures/EthPoolFixture.sol';
 const labTokenPath = 'test/fixtures/LabStakeToken.sol';
-const labMessages = 'test/fixtures/LocalMessageTransport.sol';
 
 function files(dir) {
   return readdirSync(new URL(`${dir}/`, root), { withFileTypes: true }).flatMap((e) => {
@@ -52,73 +51,40 @@ function enforceSize(a, args) {
   assert(getBytes(a.runtimeTemplate).length <= 24_576, 'ETH pool exceeds the EIP-170 runtime limit');
 }
 
-// Two optimiser profiles on purpose. The imported STARK helpers (prepare, walk,
-// evaluator, Poseidon) keep `runs: 200` — the profile their code hashes are
-// pinned at in NativeStark.sol / EthPoolState.sol, and the profile the measured
-// withdraw gas belongs to. The pool itself is compiled at `runs: 1` because its
-// runtime has to stay under EIP-170. Pins are literals, so the two profiles
-// never mix inside one contract.
-const starkPaths = [...files(nonos), 'contracts/vault/NativeStark.sol', 'contracts/vault/NativeNoteTree.sol',
-  'contracts/vault/NativeNoteDeposits.sol'];
-
-/// Close a small file set over its relative imports, so the pinned helpers can be
-/// recompiled on their own instead of re-parsing every imported verifier shape.
-function withImports(entries) {
-  const seen = new Set();
-  const walk = (path) => {
-    if (seen.has(path)) return;
-    const source = readFileSync(new URL(path, root), 'utf8');
-    seen.add(path);
-    for (const [, target] of source.matchAll(/import[^;]*?from\s*"([^"]+)"/g)) {
-      walk(new URL(target, new URL(path, root)).pathname.replace(`${root.pathname}`, ''));
-    }
-  };
-  entries.forEach(walk);
-  return [...seen];
-}
-
+/** One compilation, one optimiser profile (`runs: 200`, see scripts/compile.mjs).
+ *  The pool fits EIP-170 with room to spare now that no packet transport or
+ *  cross-chain state lives in it: 15.891 B runtime against a 24.576 B cap. */
 export function compileVaults({ fixtures = false, labToken = false } = {}) {
-  const paths = [...starkPaths, stakingPath, hcmtPath, poolPath, 'contracts/ethereum/EthPoolState.sol',
-    'contracts/ethereum/EthNetworkState.sol', 'contracts/ethereum/RollupMessageTransport.sol'];
+  const paths = [...files(nonos), 'contracts/vault/NativeStark.sol', 'contracts/vault/NativeNoteTree.sol',
+    'contracts/vault/NativeNoteDeposits.sol', stakingPath, hcmtPath, poolPath, 'contracts/ethereum/EthPoolState.sol'];
   if (fixtures) paths.push(poolFixture);
-  if (labToken || fixtures) paths.push(labTokenPath, labMessages);
+  if (labToken || fixtures) paths.push(labTokenPath);
   const meta = { metadata: { bytecodeHash: 'none' } };
-  const outputs = { [poolPath]: ['EthShieldedPool'], [stakingPath]: ['EthFeeStaking'], [hcmtPath]: ['HcmtToken'] };
-  if (fixtures) Object.assign(outputs, { [poolFixture]: ['EthPoolHarness', 'EthNetworkHarness', 'RejectEth'],
-    [labTokenPath]: ['LabStakeToken', 'LabTaxedToken'] });
-  if (labToken || fixtures) Object.assign(outputs, { [labMessages]: ['LocalMessageTransport', 'LocalArbMessageBridge', 'LocalArbMessageOutbox'] });
-  if (labToken || fixtures) outputs[labTokenPath] ??= ['LabStakeToken'];
-  const { artifact } = compileSolidity(paths, { settings: { ...meta, optimizer: { enabled: true, runs: 1 } }, outputs });
-  const starkEntries = [`${nb}/PrepareNb_A.sol`, `${nb}/WalkNb_A.sol`, `${nb}/NbStraightEvaluatorAt.sol`,
-    `${nonos}/verifier/shapes/CodeChunk.sol`, `${nonos}/PoseidonGoldilocks.sol`];
-  const stark = compileSolidity(withImports(starkEntries), { settings: meta, outputs: {
-    [starkEntries[0]]: ['PrepareNb_A'], [starkEntries[1]]: ['WalkNb_A'], [starkEntries[2]]: ['NbStraightEvaluatorAt'],
-    [starkEntries[3]]: ['Chunk'], [starkEntries[4]]: ['PoseidonGoldilocks'] } }).artifact;
-  enforcePins(stark);
+  const outputs = { [poolPath]: ['EthShieldedPool'], [stakingPath]: ['EthFeeStaking'], [hcmtPath]: ['HcmtToken'],
+    [`${nb}/PrepareNb_A.sol`]: ['PrepareNb_A'], [`${nb}/WalkNb_A.sol`]: ['WalkNb_A'],
+    [`${nb}/NbStraightEvaluatorAt.sol`]: ['NbStraightEvaluatorAt'],
+    [`${nonos}/verifier/shapes/CodeChunk.sol`]: ['Chunk'], [`${nonos}/PoseidonGoldilocks.sol`]: ['PoseidonGoldilocks'] };
+  if (fixtures) Object.assign(outputs, { [poolFixture]: ['EthPoolHarness', 'RejectEth'], [labTokenPath]: ['LabStakeToken', 'LabTaxedToken'] });
+  if (labToken) outputs[labTokenPath] ??= ['LabStakeToken'];
+  const { artifact } = compileSolidity(paths, { settings: meta, outputs });
+  enforcePins(artifact);
   const pool = artifact(poolPath, 'EthShieldedPool');
   const staking = artifact(stakingPath, 'EthFeeStaking');
   const hcmt = artifact(hcmtPath, 'HcmtToken');
-  enforceSize(pool, [31337, ...Array(5).fill(ZeroAddress), [ZeroHash, Array(3).fill(ZeroAddress), Array(4).fill(ZeroAddress)]]);
+  enforceSize(pool, [31337, ...Array(5).fill(ZeroAddress)]);
   enforceSize(staking, [ZeroAddress]);
   enforceSize(hcmt, [ZeroAddress]);
   return {
     pool, staking, hcmt,
-    prepare: stark(`${nb}/PrepareNb_A.sol`, 'PrepareNb_A'),
-    walk: stark(`${nb}/WalkNb_A.sol`, 'WalkNb_A'),
-    evaluator: stark(`${nb}/NbStraightEvaluatorAt.sol`, 'NbStraightEvaluatorAt'),
-    chunk: stark(`${nonos}/verifier/shapes/CodeChunk.sol`, 'Chunk'),
+    prepare: artifact(`${nb}/PrepareNb_A.sol`, 'PrepareNb_A'),
+    walk: artifact(`${nb}/WalkNb_A.sol`, 'WalkNb_A'),
+    evaluator: artifact(`${nb}/NbStraightEvaluatorAt.sol`, 'NbStraightEvaluatorAt'),
+    chunk: artifact(`${nonos}/verifier/shapes/CodeChunk.sol`, 'Chunk'),
     chunks: Array.from({ length: 3 }, (_, i) => `0x${readFileSync(new URL(`${nonos}/chunk${i}.hex`, root), 'utf8').trim()}`),
-    poseidon: stark(`${nonos}/PoseidonGoldilocks.sol`, 'PoseidonGoldilocks'),
-    ...((labToken || fixtures) && {
-      labToken: artifact(labTokenPath, 'LabStakeToken'),
-      labMessenger: artifact(labMessages, 'LocalMessageTransport'),
-      labBridge: artifact(labMessages, 'LocalArbMessageBridge'),
-      labOutbox: artifact(labMessages, 'LocalArbMessageOutbox'),
-    }),
-    ...(fixtures && {
-      poolHarness: artifact(poolFixture, 'EthPoolHarness'), networkHarness: artifact(poolFixture, 'EthNetworkHarness'), reject: artifact(poolFixture, 'RejectEth'),
-      taxedToken: artifact(labTokenPath, 'LabTaxedToken'),
-    }),
+    poseidon: artifact(`${nonos}/PoseidonGoldilocks.sol`, 'PoseidonGoldilocks'),
+    ...((labToken || fixtures) && { labToken: artifact(labTokenPath, 'LabStakeToken') }),
+    ...(fixtures && { poolHarness: artifact(poolFixture, 'EthPoolHarness'), reject: artifact(poolFixture, 'RejectEth'),
+      taxedToken: artifact(labTokenPath, 'LabTaxedToken') }),
   };
 }
 

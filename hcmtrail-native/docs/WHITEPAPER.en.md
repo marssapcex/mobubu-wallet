@@ -1,6 +1,13 @@
-# hcmtrail: Equal-Amount Batch Withdrawals Across Four Chains
+# hcmtrail: Equal-Amount Batch Withdrawals (Ethereum L1 implementation)
 
-> **Historical paper for the retired multi-asset design.** The current implementation is the [ETH-only pool lab](ETH-POOL.md).
+> **Historical paper for the retired multi-asset design.** The current implementation is the [ETH-only L1 pool lab](ETH-POOL.md).
+
+> **Scope status (read first).** This paper describes a multi-chain *direction*. The code
+> shipped in this repository is **Ethereum L1 only**: Arbitrum, Base, packet transport and
+> every cross-chain withdrawal path have been removed (centralised sequencer/bridge trust
+> and double the audit surface). Any passage below about a destination chain, destination
+> escrow or cross-chain settlement is a **plan**, not current behaviour. The contract today
+> accepts only lab chain ID `31337`, with `releaseAllowed: false`.
 
 hcmtrail · November 2026
 

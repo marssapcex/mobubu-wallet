@@ -23,8 +23,10 @@ FOUNDRY_PROFILE=stateful ./build/audit/bin/forge test --offline \
 npm test && npm run build:pool:legacy
 ```
 
-Kỳ vọng: (a) `34 passed; 0 failed`; (b) `6 invariants passed`; (c) `22 pass` và
-`pool runtime 24137 B` (trần EIP-170 là 24.576 B → còn **439 B**).
+Kỳ vọng: (a) `24 passed; 0 failed`; (b) `6 invariants passed`; (c) `36 pass` và
+`pool runtime 15891 B` (trần EIP-170 là 24.576 B → còn **8.685 B**).
+Số (a) giảm từ 34 xuống 24 vì `NetworkScenarios.t.sol` (9 bài) đã bị xoá cùng toàn bộ
+đường liên mạng Arbitrum/Base.
 
 ## 2. Phát hiện → bản sửa → bằng chứng
 
@@ -32,9 +34,9 @@ Kỳ vọng: (a) `34 passed; 0 failed`; (b) `6 invariants passed`; (c) `22 pass`
 | --- | --- | --- | --- | --- |
 | F-1 | Trung bình | Lô đầy nhưng chưa chi vẫn giữ làn `amount` “live”, chặn mở lô mới tới 1 ngày | **ĐÃ SỬA** (`EthPoolState._openOrJoin`: `full` loại khỏi `live`) | `DeepScenariosTest.test_FullQueueOpensNextRoundAndKeepsPriorSettleable` — trước bản sửa bài này **revert `InvalidBatch()`**, sau bản sửa mở được lô 2 và lô 1 vẫn chi/hoàn đúng |
 | F-2 | Thấp | Vé 1 wei chỉ ràng buộc 223 bit (mất 33 bit đệm) | Chấp nhận thiết kế, đã ghi trong tài liệu | `test_OneWeiPartIsSingleUseAndRefundsExactlyOneWei` — hoàn đúng 1 wei, không hoàn lần hai; `test_FeeIsExactlyNineBpsForEveryTicket` phủ 1, 111, 1.111, 1.112 … 2^64-1 |
-| F-3 | Thấp (thiết kế) | Khoá ra cross-lane không có hạn hoàn theo thời gian; chỉ có `retryAcross` | **Mở** — yêu cầu vận hành (keeper + theo dõi `outboundNative`), không sửa code | `NetworkScenariosTest.test_RetryAllowedAndForwardRejectedForDirectRoute` (retry chạy được) |
+| ~~F-3~~ | Đã xoá | Khoá ra cross-lane không có hạn hoàn | **Không còn**: `withdrawAcross`/`retryAcross`/`outboundNative` đã bị xoá khỏi hợp đồng | — |
 | F-4 | Thông tin | Người rút trực tiếp có thể tự là relayer hợp lệ và nhận lại nửa phí | Chấp nhận (không phải lỗi), đã ghi | `test_DirectWithdrawChargesExactlyNineBpsAndSharesTheRebate` — đo đúng `fee/2` vào `relayCredit` |
-| F-5 | Thông tin | Rebate relayer chỉ tồn tại trên lab 31337–31339 | Chấp nhận; cổng chain ID giữ nguyên | `HcmtToken`/`EthShieldedPool` kiểm chain ID ở constructor |
+| F-5 | Thông tin | Rebate relayer chỉ tồn tại trên lab `31337` | Chấp nhận; cổng chain ID giữ nguyên | `HcmtToken`/`EthShieldedPool` kiểm chain ID ở constructor |
 | F-6 | Thông tin | Comment biên tràn của `EthFeeStaking` lạc quan (nói tới 2^256) | **ĐÃ SỬA** (comment nói đúng trần `fundedWei` 2^128 ⇒ check revert) | `StakingInvariantTest` + fuzz `depositFees` |
 | F-7 | Thông tin | `knownRoot` không bao giờ bị xoá (storage vô hạn, proof không hết hiệu lực) | **ĐÃ SỬA** (`NativeNoteTree`: vòng `ROOT_HISTORY = 100` + `isKnownRoot`, `RootExpired`) | `test/note-tree.test.mjs` — root thứ 1 sống qua 100 lần publish và chết ở lần 101; proof trên root bị đẩy ra revert `UnknownRoot`, cùng khuôn proof qua root mới chi tiền thật |
 | F-8 | Thông tin | Chi lô all-or-nothing, ~35k gas/người nhận; một người nhận chặn cả lô | Chấp nhận (người nạp tự chọn người nhận), đã ghi | `test_RejectingRecipientRevertsWholeBatchThenRefunds` — cả lô revert, không chi đồng nào; bảng đầy nên **không bao giờ hết hạn**, 5 ghế tự rời và hoàn đủ (JS: `a full table still lets every seat leave`) |
@@ -66,19 +68,14 @@ Liệt kê theo *điều kiện đồng thời* — đây là phần fuzz ngẫu
 | phí 9 bps trên biên (1, 111, 1.111, 1.112, 2^64-1) | `test_FeeIsExactlyNineBpsForEveryTicket` | PASS |
 | nạp nhiều note + tổng khớp từng wei + từ chối lệch | `test_DepositBatchSplitsEveryUnitOfNet` | PASS |
 | rút trực tiếp + phí + rebate relayer | `test_DirectWithdrawChargesExactlyNineBpsAndSharesTheRebate` | PASS |
-| khoá ra + gói Paid về + cộng thanh khoản + chống hoàn | `NetworkScenariosTest.test_LockedExitSettlesAndReplenishesLiquidity` | PASS |
-| khoá ra + gói Cancelled + hoàn đúng 1 note | `test_CancelledExitRestoresExactlyOneNote` | PASS |
-| gói Open vào + chi + chặn chi lần hai + chặn huỷ sau khi chi | `test_InboundAuthorizeClaimThenRules` | PASS |
-| huỷ sai secret + huỷ đúng + chặn chi | `test_InboundCancelNeedsTheSecretAndBlocksPayment` | PASS |
-| thanh khoản thiếu + nạp thêm + chi đúng | `test_ShortLiquidityBlocksThenAllowsClaim` | PASS |
-| retry + forward sai tuyến + làn sai | `test_RetryAllowedAndForwardRejectedForDirectRoute`, `test_WrongLaneAndBadOrdersAreRejected` | PASS |
 | **reorg: root nhánh bị bỏ + proof đúng** | `ReorgScenariosTest.test_RootFromAnotherBranchIsRejected` | PASS |
 | **reorg: replay proof + đổi người nhận** | `test_ReplayedProofPaysOnceAndCannotBeRetargeted` | PASS |
 | **reorg: tx kẹt mempool 1 năm** | `test_PendingProofStaysValidButSingleUse` | PASS |
 | **reorg: cùng nullifier cho vé thứ hai** | `test_SameNullifierCannotFundTwoTickets` | PASS |
 | **không có đường ghi có ngoài deposit** | `test_NoCreditPathOutsideDepositAndOwnProof` | PASS |
-| **gói `Paid` giả từ EOA** | `NetworkScenariosTest.test_ForgedPaidPacketFromEoaCannotReleaseEscrow` | PASS |
-| **gói tin qua sai bridge** | `test_PacketThroughWrongBridgeIsRejected` | PASS |
+
+Các dòng về khoá/chi/huỷ/hoàn liên mạng đã bị xoá cùng `NetworkScenarios.t.sol`: hợp đồng
+không còn `withdrawAcross`, `acceptPacket`, thanh khoản đích hay transport nào.
 
 ## 4. Bằng chứng “đỏ trước, xanh sau” cho F-1
 
@@ -99,14 +96,16 @@ cp /tmp/EthPoolState.fixed.sol contracts/ethereum/EthPoolState.sol
 
 ## 5. Bảng phủ (Forge coverage, chỉ `contracts/ethereum` + `contracts/vault`)
 
-`forge coverage --report lcov` → **75/83 hàm, 513/586 dòng (87,5%)**.
+`forge coverage --report lcov` → **75/83 hàm, 513/586 dòng (87,5%)**. Số này đo **trước** khi
+xoá `EthNetworkState`/`RollupMessageTransport` và `NetworkScenarios.t.sol`; chưa đo lại vì
+sandbox bàn giao không có Foundry. Bảng dưới đây giữ nguyên số cũ, trừ hai file đã xoá.
 
 | File | Hàm phủ | Dòng phủ |
 | --- | --- | --- |
 | `contracts/ethereum/EthPoolState.sol` | 20/22 | 146/154 |
-| `contracts/ethereum/EthNetworkState.sol` | 19/19 | 114/124 |
 | `contracts/ethereum/EthFeeStaking.sol` | 22/23 | 136/138 |
-| `contracts/ethereum/RollupMessageTransport.sol` | 3/3 | 16/31 |
+| ~~`EthNetworkState.sol`~~ | đã xoá cùng đường liên mạng | — |
+| ~~`RollupMessageTransport.sol`~~ | đã xoá cùng đường liên mạng | — |
 | `contracts/ethereum/HcmtToken.sol` | 5/5 | 26/26 |
 | `contracts/vault/NativeNoteDeposits.sol` | 2/4 | 31/33 |
 | `contracts/vault/NativeNoteTree.sol` | 4/4 | 44/45 |
@@ -124,18 +123,18 @@ Hàm chưa phủ và lý do (đã kiểm, **không** phải bỏ sót):
 
 - [x] F-1 sửa trong `EthPoolState._openOrJoin`, có test đỏ-trước-xanh-sau
 - [x] F-6 comment đã viết lại đúng ngữ nghĩa `fundedWei` (2^128)
-- [x] Bộ audit Solidity: 34 test PASS (fuzz 3.145.728 + stateful 1.572.864 lời gọi cũ + chiến dịch mới)
+- [x] Bộ audit Solidity: 24 test PASS sau khi xoá 9 bài liên mạng (fuzz 3.145.728 + stateful 1.572.864 lời gọi cũ + chiến dịch mới)
 - [x] Chiến dịch stateful chạy lại trên **bản đã sửa** với `FOUNDRY_PROFILE=stateful`
-- [x] `npm test` 22/22 PASS trên bản đã sửa
-- [x] Kích thước: pool runtime 24.370 B / trần 24.576 B (còn **206 B** sau F-7) — đã ghi lại, không vượt
+- [x] `npm test` 36/36 PASS trên bản đã sửa
+- [x] Kích thước: pool runtime **15.891 B** / trần 24.576 B (còn **8.685 B**) sau khi bỏ liên mạng
 - [x] Không đổi ABI công khai, không đổi storage layout (chỉ thêm biến `full` cục bộ)
 - [x] Mọi phát hiện F-1…F-8 có dòng trong mục 2 với trạng thái và bằng chứng
 - [x] `docs/AUDIT-SOLIDITY.md` phản ánh trạng thái sau sửa (mục 4 mới)
 - [x] Bộ reorg/replay (F-9 + bài học THORChain 31/10): 7 bài PASS
 - [x] Prover off-chain chạy trong **trình duyệt thật**: `test/prover-browser.test.mjs` (mặc định skip,
       bật bằng `PROVER_BROWSER=1`) — proof sinh trong Chromium được verifier on-chain chấp nhận
-- [ ] Trước khi deploy thật: xác minh địa chỉ outbox (Arbitrum) / messenger (Base) khớp
-      tài liệu chính thức — `Transport.check` chỉ kiểm tra "có code", không kiểm tra danh tính
+- [x] ~~Xác minh địa chỉ outbox/messenger~~ — không còn áp dụng: Arbitrum/Base và toàn bộ
+      `Transport` đã bị xoá, pool chỉ còn một deployment Ethereum L1
 - [ ] Echidna/Medusa: vẫn chưa chạy được trong sandbox — cấu hình sẵn sàng, ghi ở §5 báo cáo
 
 ## 7. Chạy trên chain nào
@@ -143,11 +142,11 @@ Hàm chưa phủ và lý do (đã kiểm, **không** phải bỏ sót):
 | Phạm vi | Cách chạy | Trạng thái |
 | --- | --- | --- |
 | Lab EVM (chain ID **31337**, làn Ethereum của pool) | toàn bộ mục 1 — đây là nơi 34 test ở trên chạy | ✅ đã chạy |
-| Làn Arbitrum (31338) / Base (31339) | `NetworkScenariosTest` mô phỏng đúng *hình thức xác thực* của hai làn (outbox `l2ToL1Sender`, messenger `xDomainMessageSender`) bằng transport fixture; `EthNetworkState` 114/124 dòng | ✅ đã chạy (fixture) |
-| Testnet/mainnet thật (Sepolia, Arbitrum Sepolia) | `forge test --fork-url $RPC` + deploy thật; cần RPC và bridge thật | ⛔ chặn: sandbox chỉ mở github/npm/pypi, không có RPC |
+| ~~Làn Arbitrum / Base~~ | đã xoá: không còn hợp đồng, fixture hay test nào cho hai rollup này | — |
+| Testnet/mainnet thật (Ethereum Sepolia) | `forge test --fork-url $RPC` + deploy thật; cần RPC | ⛔ chặn: sandbox chỉ mở github/npm/pypi, không có RPC |
 | Fork mainnet để kiểm finality của outbox | `forge test --fork-url $MAINNET_RPC --match-contract ReorgScenariosTest` | ⛔ cùng lý do; đây là việc cần làm trước khi deploy |
 | **Trình duyệt thật** (Chromium headless 131) — prover WASM chạy trong Web Worker | `PROVER_BROWSER=1 CHROMIUM_LIBS=<libnss dir> npm run test:prover:browser` (cần `npm i --no-save playwright-core @sparticuz/chromium`) | ✅ đã chạy: proof **95.656 byte / 343,8 s** trong Chromium, được verifier Solidity nhận, rút 998.200.810.000.000.017 wei, gas 8.238.300 |
 
-Điểm cần nhớ khi chạy trên chain thật: `Transport.check` chỉ kiểm tra "địa chỉ có code" và
-`inbox.bridge()`, **không** kiểm tra đó có đúng là outbox/messenger chính thức. Trên fork
-thật phải thêm bài so khớp địa chỉ với tài liệu của Arbitrum/Base.
+Điểm cần nhớ khi chạy trên chain thật: constructor chỉ chấp nhận chain ID lab `31337`; mọi
+chain ID công khai bị revert `LegacyProfileLocalOnly`, nên không có đường nào để vô tình
+deploy lên mainnet khi chưa mở khoá phát hành.

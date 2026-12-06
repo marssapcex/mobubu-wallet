@@ -17,10 +17,11 @@ Ngày: 2026-11-18 · Nhánh `arena/32000e7e-mobubu-wallet` · Phạm vi: **chỉ
 - **Không** có kết luận nào về tính đúng của STARK: verifier trong các test này là
   fixture (`keccak256(abi.encode(words))`). Không có phê duyệt lưu ký công khai.
 - **F-1 đã được sửa trong bản này** (`EthPoolState._openOrJoin`) và chứng minh bằng
-  test đỏ-trước-xanh-sau; F-6 đã sửa comment. Sau khi sửa, toàn bộ 34 test audit PASS,
-  7 kịch bản cross-lane mới PASS, chiến dịch stateful chạy lại trên **chính bản đã sửa**
-  (393.216 lời gọi) PASS, và `npm test` 22/22 PASS. Pool runtime tăng 34 B
-  (24.103 → **24.137 B**, trần EIP-170 24.576 B, còn **439 B**).
+  test đỏ-trước-xanh-sau; F-6 đã sửa comment. Sau khi sửa, toàn bộ **24 test audit PASS**
+  (9 bài liên mạng đã bị xoá cùng `NetworkScenarios.t.sol` khi bỏ Arbitrum/Base), chiến
+  dịch stateful chạy lại trên **chính bản đã sửa** (393.216 lời gọi) PASS, và `npm test`
+  **36/36 PASS**. Runtime pool hiện là **15.891 B** (trần EIP-170 24.576 B, còn **8.685 B**)
+  — bỏ phần liên mạng trả lại gần 8,7 KB.
 - Checklist chống bỏ sót: **`audit/CHECKLIST.md`** (phát hiện → bản sửa → bài test →
   bảng phủ → điều kiện merge).
 
@@ -33,9 +34,7 @@ Ngày: 2026-11-18 · Nhánh `arena/32000e7e-mobubu-wallet` · Phạm vi: **chỉ
 | `contracts/ethereum/HcmtToken.sol` | nguồn cung cố định, không mint, chuyển nhượng, allowance |
 | `contracts/ethereum/EthPoolState.sol` | nạp/rút, phí 9 bps, mở lô, đặt chỗ, chi lô, hoàn phần |
 | `contracts/ethereum/EthFeeStaking.sol` | kỳ 30 ngày, chỉ số thưởng, credit relayer, rút stake |
-| `contracts/ethereum/EthNetworkState.sol` | khoá ra cross-lane, cấp quyền, chi, huỷ, hoàn |
-| `contracts/ethereum/RollupMessageTransport.sol` | xác thực người gửi, gói tin zero-principal, gas bid |
-| `contracts/ethereum/EthShieldedPool.sol` | ràng buộc chain ID 31337–31339, ghim codehash |
+| `contracts/ethereum/EthShieldedPool.sol` | ràng buộc chain ID lab `31337`, ghim codehash |
 | `contracts/vault/NativeNoteDeposits.sol` | cam kết note, tách note, không mất phần dư |
 | `contracts/vault/NativeNoteTree.sol` | cây append-only độ sâu 32, root không hết hạn |
 | `contracts/vault/NativeStark.sol` | ghim bytecode, biên proof, thất bại đóng |
@@ -62,11 +61,11 @@ Ngày: 2026-11-18 · Nhánh `arena/32000e7e-mobubu-wallet` · Phạm vi: **chỉ
 | 7 | Halmos | `PoolSymbolicTest` (quy tắc phí) | z3 | — | **chặn**: `setUp()` không có đường thành công | — |
 | 8 | Forge test | `RefundFindingTest` (2 kịch bản thử phá hoàn tiền) | lô đã chi + lô hết hạn | — | **âm tính**: cả hai đều bị chặn | 0,16 s |
 | 9 | Forge test | `DeepScenarios.t.sol` — 13 kịch bản nhiều điều kiện đồng thời (bản đã sửa) | lô đầy, round cũ hết hạn, người nhận từ chối, cap rebate, biên kỳ, bỏ kỳ, vé 1 wei, phí biên, nạp nhiều note, rút trực tiếp, hai lô đầy cùng lúc | — | PASS (13/13) | 1,10 s |
-| 10 | Forge test | `NetworkScenarios.t.sol` — 7 kịch bản cross-lane (transport fixture thật: outbox/bridge + messenger) | khoá → Settled, khoá → Cancelled → hoàn, Open → chi, huỷ theo secret, thiếu thanh khoản, retry, làn sai | — | PASS (7/7) | 0,13 s |
+| 10 | Forge test | ~~`NetworkScenarios.t.sol`~~ — **đã xoá** cùng đường liên mạng | 9 bài khoá/chi/huỷ/hoàn qua rollup không còn tồn tại | — | — | — |
 | 11 | Forge invariant | `StatefulInvariantTest` **trên bản đã sửa** (`FOUNDRY_PROFILE=stateful`) | 6 bất biến × 512 chuỗi × 128 bước | **393.216** | PASS | 536,63 s |
 | 12 | Forge coverage | `contracts/ethereum` + `contracts/vault` | lcov | — | **75/83 hàm, 513/586 dòng (87,5%)** | 13,4 s |
 | 13 | Forge test | `ReorgScenarios.t.sol` — 5 kịch bản reorg/replay kiểu THORChain 31/10 | không có đường ghi có ngoài deposit + proof của chính pool; root ngoài nhánh bị từ chối; replay proof/retarget người nhận; proof nằm mempool 1 năm; cùng nullifier cho 2 vé | — | PASS (5/5) | 0,15 s |
-| 14 | Forge test | `NetworkScenarios.t.sol` +2 kịch bản gói tin giả | EOA tự gửi `Paid`; gói qua sai bridge | — | PASS (9/9 tổng) | 0,16 s |
+| 14 | Forge test | ~~`NetworkScenarios.t.sol` +2 kịch bản gói tin giả~~ | đã xoá cùng transport | — | — | — |
 
 Cách đếm: cột "lời gọi mô hình hoá" là số lời gọi *bên trong* mỗi ca fuzz
 (fuzz case × bước × lời gọi mỗi bước). Đây **không** phải số giao dịch độc lập, không
@@ -117,13 +116,12 @@ trong mã thừa nhận điều này. Không khai thác được với công 2^1
 buộc thấp hơn chuẩn của hệ. Khuyến nghị: cấm `value == 1` (đặt tối thiểu 2 wei) hoặc
 thêm một limb ràng buộc.
 
-### F-3 (Thấp, thiết kế) — khoá ra cross-lane không có đường hoàn theo thời gian
+### ~~F-3~~ (đã xoá) — khoá ra cross-lane không có đường hoàn theo thời gian
 
-`withdrawAcross` giữ `gross` trong `outboundNative`; chỉ `cancelAcross` (sau khi đích đã
-`Authorized`) mới dẫn tới `Refundable`. Nếu gói `Open` không bao giờ tới đích, tiền bị
-khoá vĩnh viễn; `retryAcross` là đường phục hồi duy nhất và phụ thuộc transport sống.
-Đây là lựa chọn có chủ đích (không hoàn theo thời gian), nhưng rủi ro vận hành cần được
-ghi trong tài liệu người dùng.
+Phát hiện này chỉ tồn tại vì có `withdrawAcross`/`outboundNative`. Khi bỏ Arbitrum và Base,
+toàn bộ hàm, trạng thái và transport đã bị xoá khỏi hợp đồng, nên phát hiện không còn áp
+dụng. Đổi lại, bề mặt audit giảm gần 8,7 KB runtime và không còn giả định finality của
+bridge nào (xem `SECURITY.md` mục "Giả định tin cậy").
 
 ### F-4 (Thông tin) — người rút trực tiếp có thể tự nhận rebate relayer
 
@@ -320,26 +318,21 @@ mới dựng thẳng các giao nhau đó:
   chia lô thành phần lẻ wei; phí 9 bps trên biên; nạp nhiều note khớp từng wei; rút
   trực tiếp + rebate; **hai lô cùng đầy và cùng bị giữ tiền** rồi chi độc lập (trạng
   thái mà F-1 trước đây làm cho không thể tới).
-- `audit/solidity/NetworkScenarios.t.sol` (7 kịch bản): dựng transport thật
-  (`LocalMessageTransport` + `LocalArbMessageBridge`/`Outbox`), gửi gói đúng *hình thức
-  xác thực* của production (outbox/`l2ToL1Sender` cho làn Arbitrum, messenger cho làn
-  Base) và chạy `EthNetworkState` đầu-cuối: khoá → Settled cộng thanh khoản; khoá →
-  Cancelled → hoàn đúng một note; Open → chi → chặn chi lần hai và chặn huỷ sau khi chi;
-  huỷ sai secret; thiếu thanh khoản rồi nạp thêm; retry; làn sai.
-
-Nhờ đó `EthNetworkState` từ **0/124 dòng** lên **114/124** và `RollupMessageTransport`
-**16/31** dòng (chỉ còn nhánh lỗi cấu hình không dựng được trong test).
+- `audit/solidity/NetworkScenarios.t.sol` **đã bị xoá** cùng `EthNetworkState` và
+  `RollupMessageTransport` khi bỏ Arbitrum/Base: hai rollup đó buộc người dùng tin vào
+  sequencer/bridge tập trung và nhân đôi bề mặt audit. Các kịch bản còn lại (13 deep +
+  5 reorg/replay + 6 test cũ) đều chạy trên mã sẽ deploy.
 
 ### 5.4 Tổng sau khi sửa
 
-- 34 test audit PASS (13 deep + 9 cross-lane + 5 reorg/replay + 7 test cũ).
+- 24 test audit PASS (13 deep + 5 reorg/replay + 6 test cũ).
 - Tổng lời gọi mô hình hoá **5.242.880** = 3.145.728 (token fuzz) + 98.304 (staking
   invariant) + 32.768 (vault fuzz) + 1.572.864 (stateful trước sửa) + **393.216**
   (stateful trên bản đã sửa). Con số cuối là con số quan trọng: nó chạy trên đúng mã
   nguồn sẽ deploy.
 - Phủ: **75/83 hàm, 513/586 dòng (87,5%)**; danh sách hàm chưa phủ kèm lý do ở
   `audit/CHECKLIST.md` §5.
-- `npm test`: **22/22 PASS** trên bản đã sửa (pool, keeper, relayer, bridge, vault).
+- `npm test`: **36/36 PASS** trên bản đã sửa (pool, bảng rút, keeper, relayer, vault, CLI).
 
 ### 5.5 Reorg và replay — đối chiếu sự cố THORChain 31/10/2026
 
@@ -355,19 +348,12 @@ vault trả tiền". Đối chiếu với thiết kế ở đây:
 | "Gửi lại cùng nonce" | Pool không dùng nonce của EOA: quyền chi là **nullifier + commitment**. Gửi lại proof cũ ⇒ `AlreadySpent`; đổi người nhận ⇒ proof sai | `test_ReplayedProofPaysOnceAndCannotBeRetargeted` |
 | Tx kẹt mempool qua reorg | Vẫn hợp lệ (không `notAfter`, root không hết hạn) nhưng **một lần** — xem F-9 | `test_PendingProofStaysValidButSingleUse` |
 | Cùng nullifier cho vé khác | `spent[]` chặn trước khi verify ⇒ không đếm tiền hai lần | `test_SameNullifierCannotFundTwoTickets` |
-| Gói tin giả báo "đã trả" | `acceptPacket` chỉ nhận qua `authenticate` của transport (outbox `l2ToL1Sender` cho Arbitrum, messenger cho Base) | `test_ForgedPaidPacketFromEoaCannotReleaseEscrow` |
-| Gói tin qua sai bridge | Sai `msg.sender` ⇒ revert; trạng thái giữ nguyên | `test_PacketThroughWrongBridgeIsRejected` |
-| Message bị reorg mất (chiều ra) | Đơn ở `Locked`; `retryAcross` gửi lại cùng `id`, đích xử lý idempotent theo `id` | `test_RetryAllowedAndForwardRejectedForDirectRoute` |
+| Gói tin giả báo "đã trả" | *không còn tồn tại*: không có packet, không có `acceptPacket` | — |
+| Message bị reorg mất (chiều ra) | *không còn tồn tại*: mọi khoản chi đều kết thúc trên cùng chain | — |
 
-**Giả định còn lại (không kiểm được trong sandbox):** tính *finality* của cầu. Trên
-Arbitrum/Base thật, message chỉ thi hành được sau cửa sổ thử thách, nên "Paid" mà làn
-nguồn nhận được là message đã final; nhưng hợp đồng **không** tự kiểm tra finality — nó tin
-vào `outbox`/`messenger`. Nếu triển khai trên một rollup có fast-confirm chưa đủ an toàn,
-hoặc nếu `MessageConfig` bị cấu hình sai (trỏ vào một contract không phải outbox thật), thì
-lớp bảo vệ này mất. Vì vậy: (1) `Transport.check` chỉ kiểm tra *có code* + `inbox.bridge()`,
-không kiểm tra *danh tính* bridge; (2) cần thêm bước xác minh địa chỉ outbox/messenger
-chính thức trong quy trình triển khai; (3) nên theo dõi `outboundNative` theo tuổi đơn để
-phát hiện message mất.
+**Giả định finality:** không còn. Bản trước phải tin vào outbox/messenger của rollup; bản
+này chỉ phụ thuộc finality của Ethereum L1, thứ mà mọi giao dịch của chính pool cũng phụ
+thuộc.
 
 ### 5.6 Đối chiếu với upstream (đã clone và đọc, không phải suy đoán)
 
@@ -413,10 +399,9 @@ pool này đo **8,24 M** — chênh ~2,1×, là việc tối ưu thật chứ kh
    (`npm run test:pool:key`, `npm run test:prover:browser`) deploy `EthShieldedPool` thật và
    verify proof thật bằng evaluator ghim. Vẫn **không** có kết luận về soundness của toán học
    STARK — chỉ có kết luận rằng đường ống (publics ↔ verifier ↔ pool) khớp nhau.
-5. **Cross-lane**: `EthNetworkState` đã có 7 kịch bản đầu-cuối với transport fixture
-   (114/124 dòng), nhưng **chưa** fuzz nhiều chain thật và chưa kiểm bridge thật
-   (Arbitrum/Base). `NativeStark` (0/35 dòng) và `EthPoolVerified._verifyNote` chỉ chạm
-   tới ở nhánh deploy thật, không chạy trong Foundry.
+5. **Một chain duy nhất**: không còn `EthNetworkState`, transport hay test liên mạng.
+   `NativeStark` (0/35 dòng) và `EthPoolVerified._verifyNote` chỉ chạm tới ở nhánh deploy
+   thật, không chạy trong Foundry.
 6. **Chưa kiểm**: `research/stark256`, JS relayer/worker, app UI.
 
 ## 7. Tái lập

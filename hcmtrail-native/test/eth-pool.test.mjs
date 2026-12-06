@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ContractFactory, ZeroAddress, ZeroHash, getAddress, id, keccak256, parseEther, toBeHex } from 'ethers';
-import { deployEthNetwork, deployEthPool, deployNoteStack } from '../pool/local.mjs';
+import { ContractFactory, getAddress, id, keccak256, parseEther, toBeHex } from 'ethers';
+import { deployEthPool, deployNoteStack } from '../pool/local.mjs';
 import { ETH, FEE_BPS, MIN_DEPOSIT, MAX_PART, abi, decodeNoteKey, directLeg, encodeNoteKey, parseAmount, poolDomain, privateBackup, quoteFee, readBackup, reservationLeg, splitDeposit, statement, targetCount, ticketId } from '../pool/protocol.mjs';
 import { settleReady } from '../pool/keeper.mjs';
 import { readPool } from '../pool/view.mjs';
 import * as codec from '../testnet/notes.mjs';
-import { ETH_LABS, SEPOLIA_CHAIN_ID, TX_GAS_CAP } from '../testnet/networks.mjs';
+import { SEPOLIA_CHAIN_ID, TX_GAS_CAP } from '../testnet/networks.mjs';
 import { localEvm, LOCAL_ID } from './local-evm.mjs';
 
 const { openNote } = codec;
@@ -243,43 +243,40 @@ test('one rejecting recipient rolls back every payment, then a full table still 
 });
 
 
-test('same verified implementation on three isolated VMs; notes, fee pots and chain domains are independent', { timeout: 90_000 }, async (t) => {
-  const vms = await deployEthNetwork();
-  const chains = [];
-  for (const { slug, labId } of ETH_LABS) {
-    const vm = vms.get(slug);
-    t.after(vm.close);
-    assert.equal(String(await vm.pool.homeChainId()), labId);
+test('two isolated L1 labs share the code but not notes, fee pots or domains', { timeout: 90_000 }, async (t) => {
+  const a = await deployEthPool();
+  t.after(a.close);
+  // A different deployer in the second VM, so the pool address (and therefore
+  // the domain) differs: a note from one lab can never be spent in the other.
+  const b = await deployEthPool({ vmOptions: { keys: [toBeHex(9n, 32)] } });
+  t.after(b.close);
+  for (const vm of [a, b]) {
+    assert.equal(await vm.pool.homeChainId(), LOCAL_ID);
     assert.equal(await vm.staking.stakeToken(), vm.token.target);
-    assert.equal(await vm.token.symbol(), slug === 'ethereum' ? 'HCMT' : 'LAB');
-    assert.equal(await vm.staking.relayEnabled(), slug === 'ethereum');
-    if (slug === 'ethereum') {
-      assert.equal(await vm.token.totalSupply(), parseEther('100000'));
-      assert.equal(await vm.token.balanceOf(await vm.signer.getAddress()), parseEther('100000'));
-    }
+    assert.equal(await vm.token.symbol(), 'HCMT');
+    assert.equal(await vm.staking.relayEnabled(), true);
+    assert.equal(await vm.token.totalSupply(), parseEther('100000'));
+    assert.equal(await vm.token.balanceOf(await vm.signer.getAddress()), parseEther('100000'));
     assert.equal(await vm.pool.FEE_BPS(), 9n);
-    assert.equal(await vm.pool.domain(), poolDomain(labId, vm.pool.target));
-    chains.push(vm);
+    assert.equal(await vm.pool.domain(), poolDomain(LOCAL_ID, vm.pool.target));
   }
-  const [src, ...others] = chains;
+  assert.notEqual(a.pool.target, b.pool.target);
+  assert.notEqual(await a.pool.domain(), await b.pool.domain());
   const gross = MIN_DEPOSIT + 17n;
-  await (await src.pool.deposit(openNote(ETH, quoteFee(gross).net).ownerCommit, { ...opts, value: gross })).wait();
-  const root = await src.pool.currentRoot();
-  assert.equal(await src.staking.fundedWei(), quoteFee(gross).fee);
-  for (const vm of others) {
-    assert.notEqual(await src.pool.domain(), await vm.pool.domain());
-    assert.equal(await vm.pool.isKnownRoot(root), false);
-    assert.equal(await vm.pool.shieldedNative(), 0n);
-    assert.equal(await vm.staking.fundedWei(), 0n);
-  }
+  await (await a.pool.deposit(openNote(ETH, quoteFee(gross).net).ownerCommit, { ...opts, value: gross })).wait();
+  const root = await a.pool.currentRoot();
+  assert.equal(await a.staking.fundedWei(), quoteFee(gross).fee);
+  assert.equal(await b.pool.isKnownRoot(root), false);
+  assert.equal(await b.pool.shieldedNative(), 0n);
+  assert.equal(await b.staking.fundedWei(), 0n);
 });
 
-test('real legacy verifier constructor rejects public IDs (incl. Ethereum, Base, Arbitrum and Sepolia)', { timeout: 90_000 }, async (t) => {
+test('real legacy verifier constructor rejects every public chain ID, including Ethernet L1 and Sepolia', { timeout: 90_000 }, async (t) => {
   const local = await deployEthPool();
   t.after(local.close);
   assert.equal(await local.pool.homeChainId(), LOCAL_ID);
   const a = local.artifacts;
-  for (const chain of [1n, 8453n, 42161n, SEPOLIA_CHAIN_ID]) {
+  for (const chain of [1n, SEPOLIA_CHAIN_ID]) {
     const vm = await localEvm(chain);
     t.after(vm.close);
     const deploy = (artifact, ...args) => vm.deploy(artifact, ...args, opts);
@@ -287,8 +284,7 @@ test('real legacy verifier constructor rejects public IDs (incl. Ethereum, Base,
     const stack = await deployNoteStack(deploy, a);
     const factory = new ContractFactory(a.pool.abi, a.pool.bytecode, vm.signer);
     for (const declared of [chain, LOCAL_ID]) {
-      const cfg = [ZeroHash, Array(3).fill(ZeroAddress), Array(4).fill(ZeroAddress)];
-      const request = await factory.getDeployTransaction(declared, token.target, ...stack, cfg, opts);
+      const request = await factory.getDeployTransaction(declared, token.target, ...stack, opts);
       await assert.rejects(vm.provider.call({ ...request, from: await vm.signer.getAddress() }), has('LegacyProfileLocalOnly'));
     }
   }
