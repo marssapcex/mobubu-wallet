@@ -378,7 +378,8 @@ của statement join-split 2-vào/2-ra (`stark_proofs/src/shield/join/`, gọi l
 Pool này từng đo **8,24 M** vì chèn hai lá cây ngay trong giao dịch rút; sau khi chuyển sang
 chèn theo lô + `commitRoot` (mục 5.7) giao dịch rút còn **4.086.837 gas** với proof 95.752
 byte — sàn của chính nó khoảng 3,87 M, nên phần vượt chỉ còn ~0,2 M. Chênh lệch còn lại là
-kích thước proof, không phải Solidity.
+kích thước proof, không phải Solidity. Kích thước proof đổi theo witness: lần đo thứ hai trên
+CI là 96.488 byte và **4.105.502 gas**, tức khoảng 4,1 M chứ không phải một hằng số.
 
 ### 5.7 Gộp cây theo lô (thay đổi sau audit)
 
