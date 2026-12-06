@@ -24,7 +24,7 @@ npm test && npm run build:pool:legacy
 ```
 
 Kỳ vọng: (a) `24 passed; 0 failed`; (b) `6 invariants passed`; (c) `36 pass` và
-`pool runtime 15891 B` (trần EIP-170 là 24.576 B → còn **8.685 B**).
+`pool runtime 16237 B` (trần EIP-170 là 24.576 B → còn **8.339 B**).
 Số (a) giảm từ 34 xuống 24 vì `NetworkScenarios.t.sol` (9 bài) đã bị xoá cùng toàn bộ
 đường liên mạng Arbitrum/Base.
 
@@ -125,8 +125,8 @@ Hàm chưa phủ và lý do (đã kiểm, **không** phải bỏ sót):
 - [x] F-6 comment đã viết lại đúng ngữ nghĩa `fundedWei` (2^128)
 - [x] Bộ audit Solidity: 24 test PASS sau khi xoá 9 bài liên mạng (fuzz 3.145.728 + stateful 1.572.864 lời gọi cũ + chiến dịch mới)
 - [x] Chiến dịch stateful chạy lại trên **bản đã sửa** với `FOUNDRY_PROFILE=stateful`
-- [x] `npm test` 36/36 PASS trên bản đã sửa
-- [x] Kích thước: pool runtime **15.891 B** / trần 24.576 B (còn **8.685 B**) sau khi bỏ liên mạng
+- [x] `npm test` 37/37 PASS trên bản đã sửa
+- [x] Kích thước: pool runtime **16.237 B** / trần 24.576 B (còn **8.339 B**) sau khi bỏ liên mạng và gộp cây theo lô
 - [x] Không đổi ABI công khai, không đổi storage layout (chỉ thêm biến `full` cục bộ)
 - [x] Mọi phát hiện F-1…F-8 có dòng trong mục 2 với trạng thái và bằng chứng
 - [x] `docs/AUDIT-SOLIDITY.md` phản ánh trạng thái sau sửa (mục 4 mới)
@@ -136,6 +136,11 @@ Hàm chưa phủ và lý do (đã kiểm, **không** phải bỏ sót):
 - [x] ~~Xác minh địa chỉ outbox/messenger~~ — không còn áp dụng: Arbitrum/Base và toàn bộ
       `Transport` đã bị xoá, pool chỉ còn một deployment Ethereum L1
 - [ ] Echidna/Medusa: vẫn chưa chạy được trong sandbox — cấu hình sẵn sàng, ghi ở §5 báo cáo
+- [ ] **Gộp cây theo lô (mục 5.7 báo cáo)**: chưa có bất biến Foundry cho
+      `publishedCount ≤ leafCount`, cho việc `commitRoot` không đẩy vòng root khi root không
+      đổi, và cho liveness "lá đã chèn thì có lần gộp". Bộ Forge chưa chạy lại sau thay đổi này
+      (sandbox không có Foundry); JS vẫn phủ đường đi qua `test:pool:fresh` + `test:pool:key`
+      trên CI. Đây là điều kiện merge còn thiếu duy nhất về mặt kỹ thuật.
 
 ## 7. Chạy trên chain nào
 
@@ -145,7 +150,7 @@ Hàm chưa phủ và lý do (đã kiểm, **không** phải bỏ sót):
 | ~~Làn Arbitrum / Base~~ | đã xoá: không còn hợp đồng, fixture hay test nào cho hai rollup này | — |
 | Testnet/mainnet thật (Ethereum Sepolia) | `forge test --fork-url $RPC` + deploy thật; cần RPC | ⛔ chặn: sandbox chỉ mở github/npm/pypi, không có RPC |
 | Fork mainnet để kiểm finality của outbox | `forge test --fork-url $MAINNET_RPC --match-contract ReorgScenariosTest` | ⛔ cùng lý do; đây là việc cần làm trước khi deploy |
-| **Trình duyệt thật** (Chromium headless 131) — prover WASM chạy trong Web Worker | `PROVER_BROWSER=1 CHROMIUM_LIBS=<libnss dir> npm run test:prover:browser` (cần `npm i --no-save playwright-core @sparticuz/chromium`) | ✅ đã chạy: proof **95.656 byte / 343,8 s** trong Chromium, được verifier Solidity nhận, rút 998.200.810.000.000.017 wei, gas 8.238.300 |
+| **Trình duyệt thật** (Chromium headless 131) — prover WASM chạy trong Web Worker | `PROVER_BROWSER=1 CHROMIUM_LIBS=<libnss dir> npm run test:prover:browser` (cần `npm i --no-save playwright-core @sparticuz/chromium`) | ✅ đã chạy: proof **95.656 byte / 343,8 s** trong Chromium, được verifier Solidity nhận, rút 998.200.810.000.000.017 wei, gas 8.238.300 (đo trước khi gộp cây theo lô) |
 
 Điểm cần nhớ khi chạy trên chain thật: constructor chỉ chấp nhận chain ID lab `31337`; mọi
 chain ID công khai bị revert `LegacyProfileLocalOnly`, nên không có đường nào để vô tình

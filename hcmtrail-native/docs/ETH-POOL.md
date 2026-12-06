@@ -51,11 +51,41 @@ Khóa note không phải private key ví. Đó là bản sao **không mã hóa**
 - Một proof xử lý tối đa **18,446744069414584319 ETH trước phí** (`Goldilocks.P - 2` wei). Đây không phải trần số dư pool. Nạp hoặc rút lớn có thể cần vài giao dịch, phí làm tròn theo từng lần nạp/rút riêng; giao diện hiện số net. Rút riêng nhiều bước không nguyên tử. Lô có thể góp từ nhiều note và chỉ thu một phí trên lượt.
 - Trong vận hành bình thường, số dư pool bằng `shieldedNative + reservedNative + outboundNative + liquidityNative` (không tính ETH gửi ép). Staking hạch toán phần phí riêng. ETH bị ép gửi không tạo thêm note, stake hay thưởng.
 
+## Cây note: chèn theo lô, gộp một lần
+
+Cây note sâu **32** tầng Poseidon. Một lần rút tạo hai note tiền dư, và chèn chúng ngay
+trong giao dịch rút tốn 32 phép băm — **4,66 M gas**, hơn nửa chi phí giao dịch trong khi
+proof định dạng 7 đã là 95,7 KB. Vì vậy:
+
+- `withdraw` và `refundPart` **chỉ chèn lá** (`_insertDeferred`): lá đi lên theo đường phải
+  tới tầng trống đầu tiên, trung bình nửa phép băm mỗi lá. `LeafAppended` vẫn mang **chỉ số
+  cuối cùng**, nên client dựng lại đúng cây đó.
+- `commitRoot()` là **permissionless**: gộp mọi lá đã chèn kể từ lần trước thành một root
+  bằng đúng 32 phép băm, không phụ thuộc số lá.
+- `deposit` và `depositBatch` **tự gộp** ngay trong giao dịch, nên người nạp không chờ ai.
+- `publishedCount` cho biết root đang phủ tới lá nào; `leafCount − publishedCount` là số lá
+  đang chờ gộp. Keeper (`settleReady`) gộp trước khi chi bảng, giao diện cũng gọi sau mỗi
+  lần chi.
+
+| Thao tác | Gas đo được |
+|---|---|
+| `withdraw` với proof thật (95.752 B) | **4.086.837** (trước khi gộp cây: 8.238.300) |
+| `withdraw` phần hợp đồng, verifier giả | 466.694 |
+| `commitRoot`, 2 lá đang chờ | 4.345.855 |
+| `commitRoot`, không có gì chờ | 38.582 |
+| `deposit` (1 lá, tự gộp) | 4.711.716 |
+
+Đánh đổi phải nói rõ: **note tiền dư chỉ chứng minh được sau khi có ai đó gọi `commitRoot`.**
+Không ai có quyền chặn — hàm mở cho mọi địa chỉ và rẻ hơn một lần rút — nhưng nếu cả lab
+không gọi thì note đó nằm chờ. Chi phí gộp chia đều cho mọi lá trong cùng lần gộp, nên chỉ
+có lợi khi mỗi lần gộp có từ hai lá trở lên; một người dùng đơn lẻ trả gần như cũ, chỉ khác
+là giao dịch rút của họ nhẹ đi một nửa.
+
 ## Kiểm thử và phát hành
 
 ```sh
 npm --prefix hcmtrail-native run build:pool:legacy # compile, không triển khai
-npm test                                          # sáu chiều, trạng thái ETH/staking, FRI và khóa release
+npm test                                          # pool, bảng rút, staking, FRI, CLI, lab server và khóa release
 npm --prefix hcmtrail-native run test:pool:key    # cần WASM; khóa note, proof thật, fee, claim
 npm --prefix hcmtrail-native run test:pool:fresh   # luồng dài: proof thật và lô 5 lượt
 ```

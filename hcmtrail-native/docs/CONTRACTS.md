@@ -20,7 +20,7 @@
 | Mã Solidity | Vai trò |
 | --- | --- |
 | [`EthShieldedPool.sol`](../contracts/ethereum/EthShieldedPool.sol) | Hợp đồng vault chính; gắn verifier đã ghim và giới hạn chain ID lab. |
-| [`EthPoolState.sol`](../contracts/ethereum/EthPoolState.sol) | Sổ ETH, phí, nullifier, rút nội mạng, giữ chỗ và chi theo lô. |
+| [`EthPoolState.sol`](../contracts/ethereum/EthPoolState.sol) | Sổ ETH, phí, nullifier, rút nội mạng, giữ chỗ, chi theo lô và `commitRoot()` permissionless. |
 | [`EthFeeStaking.sol`](../contracts/ethereum/EthFeeStaking.sol) | Staking, chia phí ETH theo tỷ lệ stake trong kỳ 30 ngày; Ethereum lab có tín dụng relayer giới hạn cho ví đủ 100 HCMT đang stake. |
 | [`HcmtToken.sol`](../contracts/ethereum/HcmtToken.sol) | ERC-20 cấp đúng 100.000 HCMT một lần lúc deploy, không có quyền mint thêm hoặc nâng cấp. |
 | [`NativeNoteDeposits.sol`](../contracts/vault/NativeNoteDeposits.sol) | Nạp ETH, commitment note và kiểm phân bổ khi nạp lô. |

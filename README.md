@@ -12,7 +12,7 @@ Ngoài rút lẻ, pool có [bảng rút công khai](hcmtrail-native/docs/ETH-BOA
 
 ```sh
 npm ci --ignore-scripts
-npm test                                       # 36/36, EVM thật trong EDR
+npm test                                       # 37/37, EVM thật trong EDR
 npm run pool:eth:legacy                        # preview 4184; build WASM trước để rút
 ```
 

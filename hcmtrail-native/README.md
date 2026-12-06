@@ -25,7 +25,7 @@ niềm tin không thể chứng minh bằng code trong repo này.
 | 4. Chương trình + vector | — | [`contracts/vendor/nonos/spec/not-before/`](contracts/vendor/nonos/spec/not-before): `program.bin`, `image.bin`, `blob0/1.bin`, `params.json`, và **một proof thật 94,7 KB** + `request/publics` | ✅ commit, `npm run check:stark` |
 | 5. Prover | `src/` + snarkjs | [`pool/prover-wasm.rs`](pool/prover-wasm.rs) (shim Rust 57 dòng) + [`pool/wasm.mjs`](pool/wasm.mjs) + [`apps/eth-pool/proof-worker.mjs`](../apps/eth-pool/proof-worker.mjs) (Web Worker, ở gốc repo) | ✅ **CI build + ghim hash** — `prover.wasm` 768.261 B, sha256 `8478b5b0…89f0`, build lại hai lần phải trùng; không nằm trong git |
 | 6. Client/CLI | `src/cli.js`, `config.js` | [`pool/`](pool) (`protocol.mjs`, `local.mjs`, `view.mjs`, `keeper`, `relayer`, `cli.mjs`) + UI ở gốc repo [`apps/eth-pool/`](../apps/eth-pool) | ✅ module + CLI (`npx hcmtrail`) |
-| 7. Test/Deploy | `test/`, `migrations/` | [`test/`](test) (36 test JS + fixtures), [`audit/solidity/`](audit/solidity) (24 test Forge), `scripts/build-vault.mjs` | ✅; deploy thật chưa có |
+| 7. Test/Deploy | `test/`, `migrations/` | [`test/`](test) (37 test JS + fixtures), [`audit/solidity/`](audit/solidity) (24 test Forge), `scripts/build-vault.mjs` | ✅; deploy thật chưa có |
 
 Khác biệt cốt lõi so với Tornado: Tornado commit **source circuit** và Verifier do snarkjs
 sinh. Ở đây source circuit nằm ở repo Rust riêng (AGPL-3.0), repo này chỉ commit **chương
@@ -53,8 +53,8 @@ scripts/      build-vault.mjs (npm solc) · build-pool-wasm.sh (rustc 1.88.0) ·
 
 ```bash
 npm i
-npm run build:pool:legacy      # 30.240 B init+args · 15.891 B runtime · 8.843 B staking
-npm test                       # 36/36 (đã đo: ~110 s)
+npm run build:pool:legacy      # 30.629 B init+args · 16.237 B runtime · 8.843 B staking
+npm test                       # 37/37 (đã đo: ~115 s)
 npm run check:stark            # sha256 mọi pin + đối chiếu 37 word, không cần toolchain
 ```
 
@@ -87,7 +87,7 @@ PROVER_BROWSER=1 CHROMIUM_LIBS=<dir chứa libnss3.so> npm run test:prover:brows
 
 ## Trạng thái và giới hạn
 
-- Solidity: **24 test Forge + 36 test JS**. Coverage từng đo 87,5% (75/83 hàm, 513/586 dòng)
+- Solidity: **24 test Forge + 37 test JS**. Coverage từng đo 87,5% (75/83 hàm, 513/586 dòng)
   *trước* khi bỏ phần liên mạng; chưa đo lại vì sandbox bàn giao không có Foundry.
 - Bảng rút: 3–30 ghế, mỗi bảng một mệnh giá; **6 ghế 1,1 ETH = 309.773 gas**,
   **30 ghế 0,1 ETH = 1.262.981 gas** trong một giao dịch. Một ví lấp được cả bảng —
@@ -95,16 +95,20 @@ PROVER_BROWSER=1 CHROMIUM_LIBS=<dir chứa libnss3.so> npm run test:prover:brows
   ([docs/ETH-BOARD.md](docs/ETH-BOARD.md)). Bảng một mình thì sống **1 tuần** rồi tự hoàn;
   có **từ 2 ghế trở lên thì không hạn**, và ai cũng bấm rời được bất cứ lúc nào (ghế bị rút
   khỏi hàng đợi, hạn đặt lại khi còn dưới 2 ghế).
-- Hồ sơ gas: `hash2` **153.790** gas, nạp **4,73 M**, reserve **5,00 M**, hoàn vé **4,52 M**,
-  chi 3 ghế **190.875**, chi 30 ghế **1.262.981**. Thao tác người dùng bị chi phối bởi cây
-  Merkle 32 tầng chứ không phải verifier. Join chắc chắn revert (trùng địa chỉ nhận) giờ tốn
-  **61.350** gas thay vì ~5 M: kiểm tra trước khi hash.
+- Hồ sơ gas: `hash2` **153.790** gas, nạp **4,71 M** (tự gộp cây), reserve **0,81 M**,
+  hoàn vé **0,10 M**, `commitRoot` 2 lá **4,35 M**, rút với proof thật **4.086.837**
+  (trước khi gộp cây: 8.238.300), chi 3 ghế **190.875**, chi 30 ghế **1.262.981**. Chèn lá
+  giờ chỉ tốn phần carries, 32 phép băm dồn vào một lần `commitRoot` cho mọi lá — nên giao
+  dịch của người dùng không còn bị cây Merkle chi phối. Join chắc chắn revert (trùng địa chỉ
+  nhận) tốn **61.350** gas thay vì ~5 M: kiểm tra trước khi hash.
 - F-7 **đã sửa**: root chỉ sống 100 lần publish (giống Tornado), proof trên root cũ bị
-  `UnknownRoot`. Runtime pool sau khi bỏ liên mạng còn **15.891 B**, cách trần EIP-170
-  (24.576 B) gần 8,7 KB — có chỗ cho tính năng mới, nhưng vẫn phải đo lại trước mỗi commit.
+  `UnknownRoot`. Runtime pool sau khi bỏ liên mạng và gộp cây theo lô còn **16.237 B**, cách trần EIP-170
+  (24.576 B) **8.339 B** — có chỗ cho tính năng mới, nhưng vẫn phải đo lại trước mỗi commit.
 - zk-STARK: verifier + chương trình + vector đã ghim và kiểm bằng hash; prover phải tự build.
-- **Chưa có**: statement riêng cho HCMTrail (batch clearing + luật 9 bps), tối ưu gas
-  (8,24 M → mục tiêu 3,86 M), `notAfter` cho proof (F-9), chạy Echidna/Medusa, test trên
+- Gas đã tối ưu: rút **4.086.837 gas** với proof 95.752 B (trước đây 8.238.300), nhờ chèn lá
+  theo lô + `commitRoot()` permissionless; đánh đổi là note tiền dư chờ một lần gộp.
+- **Chưa có**: statement riêng cho HCMTrail (batch clearing + luật 9 bps),
+  `notAfter` cho proof (F-9), chạy Echidna/Medusa, test trên
   chain thật, audit độc lập. Hợp đồng chỉ chấp nhận chain ID lab `31337`; mọi chain ID công
   khai (1, 11155111, …) bị từ chối ngay trong constructor.
 - Chi tiết: [docs/AUDIT-SOLIDITY.md](docs/AUDIT-SOLIDITY.md),

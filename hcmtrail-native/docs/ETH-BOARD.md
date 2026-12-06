@@ -119,17 +119,20 @@ giấu: không có cách nào để một relayer tự nghĩ ra `terms` từ log
 | Thao tác | Gas | Ghi chú |
 | --- | --- | --- |
 | Một `hash2` (Poseidon width 8, 32 vòng) | **153.790** | đo trực tiếp trên contract Poseidon |
-| `deposit` (1 lá = 32 hash) | 4.728.949 | cây chiếm gần hết |
-| `reserve` (cặp lá ≈ 33 hash) | 4.999.480 | cây chiếm gần hết |
-| `refundPart` (1 lá) | 4.515.156 | cây chiếm gần hết |
+| `deposit` (1 lá, tự gộp cây) | 4.711.334 | 32 hash dồn vào chính giao dịch nạp |
+| `reserve` (1 lá hoàn, chèn theo lô) | 807.883 | lá chờ lần `commitRoot` kế tiếp |
+| `refundPart` (1 lá, chèn theo lô) | 96.564 | như trên |
+| `commitRoot` (2 lá đang chờ) | 4.347.941 | 32 hash **một lần cho mọi lá** |
+| `withdraw` với proof thật | **4.086.837** | proof 95.752 B; trước khi gộp cây là 8.238.300 |
 | `executeBatch` 3 ghế | 190.875 | rẻ: chỉ chuyển ETH + kế toán |
 | `executeBatch` 30 ghế | 1.262.981 | ~42k/ghế |
 | Join trùng địa chỉ nhận (bị từ chối sớm) | **61.350** | trước đây ~5.000.000 vì đã hash cây xong mới revert |
 
-Kết luận để tối ưu tiếp: thao tác của **người dùng** bị chi phối bởi hash cây Merkle, không
-phải bởi verifier; còn **chi trả bảng** thì rẻ. Muốn giảm nữa phải giảm số hash mỗi thao tác
-(đổi Poseidon2 hoặc đổi độ sâu cây) — cả hai đều đổi circuit, tức là phải làm lại statement
-và ghim STARK.
+Kết luận: chi phí cây Merkle đã rời khỏi giao dịch của người dùng. `reserve` và `refundPart`
+chỉ còn phần kế toán; 32 phép băm nằm ở một lần `commitRoot` chia cho mọi lá đang chờ. Giao
+dịch rút giờ bị chi phối bởi **kích thước proof** (sàn calldata EIP-7623 ≈ 3,87 M), không
+phải bởi Solidity. Muốn rẻ hơn phải làm proof nhỏ hơn — đổi shape (Mức 2 trong
+`docs/HANDOFF-STARK.md`) hoặc statement riêng (Mức 3).
 
 ## Giới hạn đã biết
 
@@ -142,5 +145,5 @@ và ghim STARK.
 | B-5 | Proof của mỗi ghế phải dựng trên root còn trong cửa sổ 100 root (F-7) | Ví phải đọc `currentRoot()` lúc bắt đầu sinh proof |
 | B-6 | Hoàn hộ người khác cần biết `terms` của họ | `ticketId` dựng từ `terms`; keeper chỉ quét được vé mình được cấp |
 | B-7 | ~~Vé đã đủ tiền không rời được~~ **đã bỏ** | Ghế đã xếp hàng giờ rời được ngay (`_unqueue`) |
-| B-8 | Hoàn tiền tốn ~4,5 M gas (một lá cây) | Rời bảng không rẻ; chấp nhận vì an toàn hơn là treo tiền |
+| B-8 | Hoàn tiền chỉ chèn một lá (`_insertDeferred`), phần gộp 32 tầng do lần `commitRoot` kế tiếp trả | Rời bảng không còn tốn ~4,5 M gas; note hoàn chờ gộp như note tiền dư |
 | B-9 | Bảng từ 2 ghế không bao giờ tự hết hạn | Nếu cả hai biến mất, tiền nằm trong escrow tới khi một người quay lại rời bảng; không ai khác rời hộ được nếu không có `terms` (B-6) |

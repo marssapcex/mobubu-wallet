@@ -41,9 +41,11 @@ Statement đang dùng là **join-split 2-vào/2-ra** (`stark_proofs/src/shield/j
 
 - Vòng root hữu hạn thay `knownRoot` vĩnh viễn (F-7, ~40 dòng).
 - Root association / `AmountPolicy` / phí 9 bps: quyết định sản phẩm.
-- Gas: 8.238.300 → mục tiêu ~3.860.000 (số upstream cho cùng shape). Ba nghi phạm đã nêu:
-  gọi evaluator trực tiếp thay `StarkProofReader.verifyBatch`, 2 `_append` riêng thay
-  `_insertLeavesDeferred`, `_spaceFor(2)` copy witness.
+- ~~Gas: 8.238.300 → mục tiêu ~3.860.000~~ **đã làm**: `_insertDeferred` + `commitRoot`
+  permissionless ⇒ withdraw **4.086.837 gas** với proof 95.752 B (sàn calldata của chính
+  proof đó ≈ 3,87 M). Ghi chú ở `docs/AUDIT-SOLIDITY.md` §5.7. Hai nghi phạm còn lại
+  (`verifyBatch`, `_spaceFor(2)` copy) không còn là nút cổ chai: phần thực thi của pool
+  trong `withdraw` là 466.694 gas.
 
 ### Mức 2 — đụng build, không đụng AIR (1–3 ngày)
 
@@ -108,7 +110,7 @@ npm run test:pool:key          # ~330 s, proof ~95 KB, withdraw ~8,2 M gas
 PROVER_BROWSER=1 CHROMIUM_LIBS=<libnss> npm run test:prover:browser
 
 # 5. JS suite
-npm test                       # 36 test
+npm test                       # 37 test
 ```
 
 ## 6. Hai điều không phải viết lại

@@ -52,8 +52,8 @@ giao dịch bằng ECDSA trên Ethereum hôm nay. Bán được ý tưởng này
 | 2.7 | Cross-lane: khoá ở nguồn, chi ở đích, xác thực transport | **Đã xoá** cùng Arbitrum/Base (F-3 không còn) |
 | 2.8 | ~~Hạn hoàn cho khoá cross-lane~~ | không còn áp dụng |
 | 2.9 | **`notAfter` cho proof** (F-9) | ❌ (root ring đã giảm nhẹ rủi ro) |
-| 2.10 | Tối ưu gas 8,24 M → ~3,86 M | ❌ |
-| 2.11 | Kiểm kích thước ≤ EIP-170 (hiện 15.891 / 24.576 B) | ✅ assert trong build |
+| 2.10 | Tối ưu gas: rút 8,24 M → **4.086.837** (chèn lá theo lô + `commitRoot`) | ✅ gần sàn calldata của proof |
+| 2.11 | Kiểm kích thước ≤ EIP-170 (hiện 16.237 / 24.576 B) | ✅ assert trong build |
 | 2.12 | Không admin / hoặc timelock + multisig, không proxy nâng cấp tuỳ tiện | ✅ không owner; phải giữ |
 | 2.13 | Cổng phát hành (`releaseAllowed`), chặn mainnet cho tới khi audit | ✅ |
 | 2.14 | Pause/khẩn cấp | ❌ — quyết định thiết kế: pause = quyền kiểm duyệt |
@@ -125,7 +125,7 @@ Phải quyết định **trước khi viết thêm code**:
 ## 8. Thứ tự làm (nếu chỉ có một mình)
 
 1. **Statement riêng** (§1.9) — không có nó thì "mixer" vẫn là demo của NON-OS.
-2. **Tối ưu gas** (§2.10) — 8,24 M → 3,86 M mới rẻ bằng một nửa so với hiện tại.
+2. ~~Tối ưu gas~~ (§2.10) — đã xong, còn lại là proof nhỏ hơn (đổi shape) chứ không phải Solidity.
 3. **`notAfter` cho proof** (§2.9) — khoá cross-lane không còn nên §2.8 đã bỏ.
 4. **Testnet e2e + fork test** (§6.5, §6.6) — trước khi nói "chạy được".
 5. **Audit độc lập** (§6.8) — điều kiện cần để bật `releaseAllowed`.

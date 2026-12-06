@@ -20,8 +20,8 @@ Ngày: 2026-11-18 · Nhánh `arena/32000e7e-mobubu-wallet` · Phạm vi: **chỉ
   test đỏ-trước-xanh-sau; F-6 đã sửa comment. Sau khi sửa, toàn bộ **24 test audit PASS**
   (9 bài liên mạng đã bị xoá cùng `NetworkScenarios.t.sol` khi bỏ Arbitrum/Base), chiến
   dịch stateful chạy lại trên **chính bản đã sửa** (393.216 lời gọi) PASS, và `npm test`
-  **36/36 PASS**. Runtime pool hiện là **15.891 B** (trần EIP-170 24.576 B, còn **8.685 B**)
-  — bỏ phần liên mạng trả lại gần 8,7 KB.
+  **37/37 PASS**. Runtime pool hiện là **16.237 B** (trần EIP-170 24.576 B, còn **8.339 B**):
+  bỏ phần liên mạng trả lại gần 8,7 KB, rồi gộp cây theo lô lấy lại 346 B.
 - Checklist chống bỏ sót: **`audit/CHECKLIST.md`** (phát hiện → bản sửa → bài test →
   bảng phủ → điều kiện merge).
 
@@ -332,7 +332,7 @@ mới dựng thẳng các giao nhau đó:
   nguồn sẽ deploy.
 - Phủ: **75/83 hàm, 513/586 dòng (87,5%)**; danh sách hàm chưa phủ kèm lý do ở
   `audit/CHECKLIST.md` §5.
-- `npm test`: **36/36 PASS** trên bản đã sửa (pool, bảng rút, keeper, relayer, vault, CLI).
+- `npm test`: **37/37 PASS** trên bản đã sửa (pool, bảng rút, keeper, relayer, vault, CLI, preview).
 
 ### 5.5 Reorg và replay — đối chiếu sự cố THORChain 31/10/2026
 
@@ -373,8 +373,39 @@ của statement join-split 2-vào/2-ra (`stark_proofs/src/shield/join/`, gọi l
 `transfer-eth-shape1`, shape **A**). Phần khác upstream: `settleBatch` (11–13 word/intent,
 `clearingPrice`, `MAX_INTENTS = 64`, cửa sổ settler), `AmountPolicy` theo mệnh giá
 (1, 2, 5 × 10ⁿ), `associationRegistry`, vòng root 138 slot, `soundnessBitsForSize ≥ 80`.
-Đo gas của họ cho cùng shape: **2,15 M verify / 3,86 M cả tx** (`docs/12-gas.md`), trong khi
-pool này đo **8,24 M** — chênh ~2,1×, là việc tối ưu thật chứ không phải khác biệt proof.
+Đo gas của họ cho cùng shape: **2,15 M verify / 3,86 M cả tx** (`docs/12-gas.md`, và 3,86 M
+ấy chính là **sàn calldata EIP-7623** của proof 97.156 byte, không phải chi phí thực thi).
+Pool này từng đo **8,24 M** vì chèn hai lá cây ngay trong giao dịch rút; sau khi chuyển sang
+chèn theo lô + `commitRoot` (mục 5.7) giao dịch rút còn **4.086.837 gas** với proof 95.752
+byte — sàn của chính nó khoảng 3,87 M, nên phần vượt chỉ còn ~0,2 M. Chênh lệch còn lại là
+kích thước proof, không phải Solidity.
+
+### 5.7 Gộp cây theo lô (thay đổi sau audit)
+
+Ba nghi phạm gas được nêu ở 5.6 đã xử lý theo đúng hướng upstream:
+
+| Trước | Sau |
+|---|---|
+| `_append` chèn lá và gộp 32 tầng ngay trong `withdraw`/`refundPart` (4,66 M gas) | `_insertDeferred` chèn lá (~0,5 phép băm mỗi lá) + `commitRoot()` permissionless gộp 32 tầng **một lần cho mọi lá** |
+| `deposit` gộp như một phần của lần chèn | giữ nguyên: `deposit`/`depositBatch` tự gọi `_commitRoot`, người nạp không phụ thuộc ai |
+
+Hệ quả cần audit lại:
+
+1. **Liveness mới**: note tiền dư của một lần rút chỉ provable sau khi có ai đó gọi
+   `commitRoot`. Hàm mở cho mọi địa chỉ, không tham số, không thưởng; không ai chặn được,
+   nhưng cũng không ai *bị buộc* phải gọi. Keeper và giao diện lab gọi ngay sau mỗi lần chi,
+   nhưng đây là giả định vận hành, không phải bất biến của hợp đồng.
+2. **`publishedCount` là trạng thái mới**: `leafCount` (đã chèn) tách khỏi `publishedCount`
+   (root phủ tới). `isKnownRoot` vẫn chỉ trả lời về root đã công bố. Bất biến mới cần kiểm:
+   `publishedCount ≤ leafCount`, và `commitRoot` không đẩy vòng root khi root không đổi.
+3. **Thứ tự lá** vẫn là thứ tự chèn (không phải thứ tự gộp), vì `LeafAppended` phát ra ngay
+   lúc chèn với chỉ số cuối. Client cũ không cần đổi, nhưng mọi indexer phải đọc sự kiện này
+   thay vì suy ra từ giao dịch gộp.
+4. `_spaceFor` đếm theo `leafCount`, nên chừa chỗ cho lá đang chờ — không có cửa sổ làm tràn
+   cây giữa lúc chèn và lúc gộp.
+
+Chưa có bất biến Foundry cho (1)–(4); bộ Forge chưa chạy lại được trong sandbox này. Đây là
+việc đầu tiên cần làm khi có Foundry.
 
 ## 6. Khoảng trống và rủi ro chưa kiểm
 
