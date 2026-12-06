@@ -3,6 +3,7 @@ name: ETH pool L1 lab
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -57,6 +58,15 @@ jobs:
       - run: npm --prefix hcmtrail-native run build:pool:legacy
       - name: Build prover.wasm from the pinned NON-OS and BLAKE3 sources
         run: npm --prefix hcmtrail-native run build:pool:legacy:wasm
+      - name: Rebuild from scratch and require an identical hash
+        run: |
+          out=hcmtrail-native/build/eth-pool
+          first=$(sha256sum "$out/prover.wasm" | cut -d' ' -f1)
+          rm -f "$out/prover.wasm" "$out/prover-source.tar.gz"
+          npm --prefix hcmtrail-native run build:pool:legacy:wasm
+          second=$(sha256sum "$out/prover.wasm" | cut -d' ' -f1)
+          echo "first=$first second=$second"
+          test "$first" = "$second" || { echo "prover.wasm is not reproducible" >&2; exit 1; }
       - name: Real STARK proofs land in the deployed verifier
         run: |
           npm --prefix hcmtrail-native run test:pool:fresh
