@@ -396,13 +396,15 @@ pool này đo **8,24 M** — chênh ~2,1×, là việc tối ưu thật chứ kh
 3. **Halmos không dựng được** trạng thái pool (constructor tạo hợp đồng lồng nhau).
    Các tính chất của pool chỉ được kiểm bằng fuzz + lập luận số học.
 4. **Verifier STARK**: test Foundry dùng fixture `keccak(abi.encode(words))`, nhưng nhánh JS
-   (`npm run test:pool:key`, `npm run test:prover:browser`) deploy `EthShieldedPool` thật và
+   (`npm run test:pool:key`, `test:pool:fresh`, `test:prover:browser`) deploy `EthShieldedPool` thật và
    verify proof thật bằng evaluator ghim. Vẫn **không** có kết luận về soundness của toán học
    STARK — chỉ có kết luận rằng đường ống (publics ↔ verifier ↔ pool) khớp nhau.
 5. **Một chain duy nhất**: không còn `EthNetworkState`, transport hay test liên mạng.
    `NativeStark` (0/35 dòng) và `EthPoolVerified._verifyNote` chỉ chạm tới ở nhánh deploy
    thật, không chạy trong Foundry.
-6. **Chưa kiểm**: `research/stark256`, JS relayer/worker, app UI.
+6. **Chưa kiểm**: `research/stark256`, JS relayer/worker, app UI. `test:pool:fresh` và
+   `test:pool:key` chạy trong CI (job `prover`) với `prover.wasm` 768.261 B, sha256
+   `8478b5b0…89f0`; `test:prover:browser` vẫn cần Chromium nên chưa chạy ở đâu.
 
 ## 7. Tái lập
 

@@ -14,6 +14,20 @@ RUSTC="$(rustup which --toolchain 1.88.0 rustc)" npm --prefix hcmtrail-native ru
 npm run pool:eth:legacy
 ```
 
+Không có Rust thì **không cần tự build**: job `prover` trong CI (`.github/workflows/eth-pool.yml`)
+cài đúng `rustc 1.88.0` + `wasm32-unknown-unknown`, build `prover.wasm`, build lại lần hai và
+từ chối nếu hai hash khác nhau, rồi chạy `test:pool:fresh` + `test:pool:key` với proof thật.
+Artifact `eth-pool-prover-wasm` được giữ 90 ngày:
+
+| | |
+|---|---|
+| `prover.wasm` | **768.261 B** |
+| sha256 | `8478b5b077ac2174fd98b7678ddcd87efb7317e7798cd4bf9c4f991fc3e289f0` |
+| đo trên | hai lần chạy độc lập (run 47660269430, 47664724346), cùng hash |
+
+Tải artifact về đặt tại `hcmtrail-native/build/eth-pool/prover.wasm` là chạy được hai suite trên
+mà không cần toolchain. Hash nằm trong step summary của job và trong comment trên pull request.
+
 Mở preview thường **4184**. Để dùng [relayer HCMT](ETH-RELAYER.md), chạy `npm run pool:eth:relayer:lab` và mở preview **4186**. Chỉ có một mạng lab (Ethereum L1), nên không còn bộ chọn mạng: khóa note luôn thuộc pool duy nhất của lab. Trình duyệt cần Web Workers, WebAssembly, `JSON.rawJSON` và `crypto.getRandomValues`. Prover cục bộ có thể mất vài phút. `POOL_PERIODIC_CACHE` tùy chọn trỏ tới cache **tham số công khai** `periodic.top` của prover ghim; không đặt khóa hoặc witness vào biến này. Khởi động lại lab tạo deployment mới; khóa note thử của phiên cũ không được di trú. Giao diện không cần kết nối ví tiền thật.
 
 ## Nạp, rút và hoàn

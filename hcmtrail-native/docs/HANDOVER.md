@@ -44,9 +44,16 @@ forge test --match-path 'audit/solidity/*' --no-match-contract '^StatefulInvaria
 FOUNDRY_PROFILE=stateful forge test --match-contract '^StatefulInvariantTest$'             # 6 bất biến
 
 # rustc 1.88.0 + wasm32-unknown-unknown (đúng phiên bản, script từ chối bản khác)
-npm run build:pool:legacy:wasm   # → build/eth-pool/prover.wasm 768.237 B
+npm run build:pool:legacy:wasm   # → build/eth-pool/prover.wasm 768.261 B
 npm run test:pool:key            # → proof ~95 KB, withdraw ~8,2 M gas
 ```
+
+Không có toolchain trong sandbox bàn giao (`static.rust-lang.org`, `sh.rustup.rs` và mirror Debian
+đều không truy cập được, không có quyền root), nên hai lệnh WASM **đã chạy trong CI**: job `prover`
+của `.github/workflows/eth-pool.yml` build `prover.wasm` **768.261 B**, build lại lần hai và đòi
+hash trùng, rồi chạy `test:pool:fresh` + `test:pool:key` — cả hai xanh. sha256
+`8478b5b077ac2174fd98b7678ddcd87efb7317e7798cd4bf9c4f991fc3e289f0`, trùng trên hai lần chạy
+độc lập; artifact `eth-pool-prover-wasm` giữ 90 ngày. Bộ Forge thì vẫn chưa chạy lại ở đâu cả.
 
 Số đo lần chạy cuối trong môi trường này: proof **95.656 B**, **343,8 s** trong Chromium,
 withdraw **8.238.300 gas**. Coverage **75/83 hàm · 513/586 dòng (87,5%)** là số đo *trước* khi bỏ

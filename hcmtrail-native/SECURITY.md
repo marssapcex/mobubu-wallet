@@ -17,7 +17,7 @@ statement riêng của HCMTrail.
 | Cross-lane (khoá/chi/huỷ/hoàn, retry, làn sai, gói giả) | 9 kịch bản PASS | `audit/solidity/NetworkScenarios.t.sol` |
 | Reorg/replay (bài học THORChain 31/10) | 5 kịch bản PASS | `audit/solidity/ReorgScenarios.t.sol` |
 | JS client + keeper + relayer + CLI + bảng rút | 36 test PASS | `npm test` |
-| Proof thật qua verifier thật | 1 proof 95.656 B, withdraw 8,24 M gas | `npm run test:pool:key` |
+| Proof thật qua verifier thật | 1 proof 95.656 B, withdraw 8,24 M gas; `prover.wasm` 768.261 B, sha256 `8478b5b0…89f0`, build lại hai lần trùng hash | `npm run test:pool:key` (job CI `prover`) |
 | Prover trong trình duyệt thật | 1 proof 95.656 B / 343,8 s (Chromium 131) | `npm run test:prover:browser` |
 | Pin của zk-STARK | sha256 + image/params khớp upstream | `npm run check:stark` |
 | Token HCMT | fuzz 65.536 ca, Halmos 15 đường | `audit/solidity/TokenAudit.t.sol` |
