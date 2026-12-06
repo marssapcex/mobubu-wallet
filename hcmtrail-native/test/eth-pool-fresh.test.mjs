@@ -24,7 +24,13 @@ test('local WASM → pinned verifier → ETH payment, then 5 real reserves → o
   const sent = async (fn, ...args) => (await fn(...args, { gasLimit })).wait();
   const wasm = readFileSync(VM_WASM);
   const cache = process.env.POOL_PERIODIC_CACHE ? readFileSync(process.env.POOL_PERIODIC_CACHE) : undefined;
+  // A spend leaves its change notes out of the tree until someone folds them; the
+  // root only covers published leaves, so fold first and keep the assertion honest.
+  const fold = async () => {
+    if (await pool.leafCount() > await pool.publishedCount()) await sent(pool.commitRoot);
+  };
   const make = async (note, leg) => {
+    await fold();
     const state = await read();
     assert.equal(codec.rebuildRoot(state.leaves), state.root);
     const index = state.leaves.indexOf(note.leaf);
