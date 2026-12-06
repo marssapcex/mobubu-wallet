@@ -2,18 +2,18 @@
 
 **[Toàn bộ link mã hợp đồng hiện hành](hcmtrail-native/docs/CONTRACTS.md)** — tách mã vault lab và mã FRI nghiên cứu hướng hậu lượng tử. HCFR v2 chưa chứng minh quyền chi note và không được nối vào vault.
 
-**ETH vào, ETH ra.** Ethereum, Base và Arbitrum One chạy cùng mã hợp đồng, với số dư và cây note riêng. Có thể rút trên mạng đã nạp hoặc dùng một trong **sáu chiều rút liên mạng**. Mạng đích trả từ ETH thanh khoản có sẵn, không lấy ETH bảo chứng note của người khác. Chỉ truyền thông điệp xác thực, không chuyển ETH gốc qua các mạng, không có oracle.
+**ETH vào, ETH ra — trên một chain.** `EthShieldedPool` chỉ chạy trên **Ethereum L1** (lab chain `31337`): một pool, một cây note, một hợp đồng staking HCMT. Không có Arbitrum, Base, làn thứ hai, cầu hay thông điệp liên mạng; giao diện chỉ rút cùng mạng từ số dư note. Hai rollup đó buộc người dùng tin vào sequencer/bridge tập trung mà repo này không kiểm được, đồng thời nhân đôi bề mặt audit — nên toàn bộ đường liên mạng đã bị xoá.
 
-**Nạp và rút cùng biểu phí 0,09% trước phí**, làm tròn xuống theo wei. [Relayer lab](hcmtrail-native/docs/ETH-RELAYER.md) cần **100 HCMT đang stake**, nhận tối đa một nửa phí rút và không quá `0,003 ETH` cho một lần chi, kể cả cả lô. Người dùng không trả thêm. Phần còn lại vào staking tại mạng nạp hoặc chi trả. Trên Ethereum lab, thưởng ETH mỗi kỳ **30 ngày** chia theo tỷ lệ **HCMT đang stake**. [`HcmtToken`](hcmtrail-native/contracts/ethereum/HcmtToken.sol) cấp cố định **100.000 HCMT** ngay khi tạo hợp đồng, không có quyền mint thêm. Base và Arbitrum lab dùng LAB để thử quỹ phí riêng, không phát hành thêm HCMT.
+**Nạp và rút cùng biểu phí 0,09% trước phí**, làm tròn xuống theo wei. [Relayer lab](hcmtrail-native/docs/ETH-RELAYER.md) cần **100 HCMT đang stake**, nhận tối đa một nửa phí rút và không quá `0,003 ETH` cho một lần chi, kể cả cả lô. Người dùng không trả thêm. Phần còn lại vào staking HCMT; thưởng ETH mỗi kỳ **30 ngày** chia theo tỷ lệ **HCMT đang stake**. [`HcmtToken`](hcmtrail-native/contracts/ethereum/HcmtToken.sol) cấp cố định **100.000 HCMT** ngay khi tạo hợp đồng, không có quyền mint thêm.
 
-> **Chỉ lab, không dùng tiền thật.** Ba EVM local mô phỏng kênh thông điệp. Verifier STARK hiện tại chưa đạt điều kiện phát hành công khai.
+Ngoài rút lẻ, pool có [bảng rút công khai](hcmtrail-native/docs/ETH-BOARD.md) 3–30 ghế cùng mệnh giá: người dùng chọn net và ghế, relayer tự chi khi bảng đầy. Bảng một mình sống một tuần; từ hai ghế trở lên bảng không hạn và ghế nào cũng rời được với hoàn tiền một phần.
+
+> **Chỉ lab, không dùng tiền thật.** Một EVM local (EDR) mô phỏng toàn bộ luồng. Verifier STARK hiện tại chưa đạt điều kiện phát hành công khai (`releaseAllowed: false`).
 
 ```sh
 npm ci --ignore-scripts
-npm --prefix hcmtrail-native ci --ignore-scripts
-npm test
-npm --prefix hcmtrail-native run test:routes   # sáu chiều, thiếu thanh khoản, hủy và hoàn
-npm run pool:eth:relayer:lab                   # preview 4186; build WASM trước để rút
+npm test                                       # 36/36, EVM thật trong EDR
+npm run pool:eth:legacy                        # preview 4184; build WASM trước để rút
 ```
 
-[Cách rút liên mạng và chạy test proof thật](hcmtrail-native/docs/ETH-CLEARING.md) · [Dựng WASM và mở khóa note](hcmtrail-native/docs/ETH-POOL.md) · [Staking](hcmtrail-native/docs/ETH-FEE-STAKING.md).
+[Cách rút note và chạy test proof thật](hcmtrail-native/docs/ETH-POOL.md) · [Bảng rút](hcmtrail-native/docs/ETH-BOARD.md) · [Staking](hcmtrail-native/docs/ETH-FEE-STAKING.md) · [Handover](hcmtrail-native/docs/HANDOVER.md).
