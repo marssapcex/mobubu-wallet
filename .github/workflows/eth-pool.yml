@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   evm-lab:
@@ -61,9 +62,27 @@ jobs:
           npm --prefix hcmtrail-native run test:pool:fresh
           npm --prefix hcmtrail-native run test:pool:key
       - name: Record the artifact hash
+        id: hash
         run: |
           sha256sum hcmtrail-native/build/eth-pool/prover.wasm
           ls -l hcmtrail-native/build/eth-pool/
+          sha=$(sha256sum hcmtrail-native/build/eth-pool/prover.wasm | cut -d' ' -f1)
+          size=$(stat -c%s hcmtrail-native/build/eth-pool/prover.wasm)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+          {
+            echo "### prover.wasm"
+            echo ""
+            echo "- size: $size B"
+            echo "- sha256: \`$sha\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish the hash on the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr comment "${{ github.event.pull_request.number }}" --body \
+            "prover.wasm \`${{ steps.hash.outputs.size }}\` B sha256 \`${{ steps.hash.outputs.sha }}\` (run ${{ github.run_id }}, Rust 1.88.0 wasm32)"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: eth-pool-prover-wasm
