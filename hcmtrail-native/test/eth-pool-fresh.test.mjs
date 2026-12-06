@@ -83,9 +83,10 @@ test('local WASM → pinned verifier → ETH payment, then 5 real reserves → o
   }
   const settled = [];
   await settleReady({ pool, read, send: (name, args) => sent(pool[name], ...args), report: (x) => settled.push(x) });
-  assert.equal(settled.length, 1);
-  assert.ok(settled[0].receipt);
-  t.diagnostic(`atomic execution of five real verified tickets: ${settled[0].receipt.gasUsed} gas`);
+  const payouts = settled.filter((x) => !x.commit);
+  assert.equal(payouts.length, 1);
+  assert.ok(payouts[0].receipt);
+  t.diagnostic(`atomic execution of five real verified tickets: ${payouts[0].receipt.gasUsed} gas`);
   for (let i = 0; i < 5; ++i) assert.equal(await vm.provider.getBalance(to(i)), quoteFee(amount).net);
   assert.equal(await pool.reservedNative(), 1n);
   const tinyBatch = await pool.getBatch(1n, 1n);

@@ -37,7 +37,7 @@ abstract contract NativeNoteDepositsCore is NativeNoteTree {
 
     function _depositNote(uint256 value, bytes32 ownerCommit) internal returns (uint64 index, bytes32 note) {
         note = commitment(value, ownerCommit);
-        index = _append(note, bytes32(0), false);
+        index = _insertDeferred(note, bytes32(0), false);
         emit Deposited(index, note, value);
     }
 
@@ -54,13 +54,13 @@ abstract contract NativeNoteDepositsCore is NativeNoteTree {
             left -= value;
         }
         if (left != 0) revert InvalidAmount();
-        // Pair adjacent leaves so each pair publishes only one root and uses one full depth walk.
+        // Pair adjacent leaves: a pair costs the same carries as one leaf plus the pair hash.
         for (uint256 i; i + 1 < n; i += 2) {
             DepositNote calldata a = notes[i];
             DepositNote calldata b = notes[i + 1];
             bytes32 first = commitment(a.amount, a.ownerCommit);
             bytes32 second = commitment(b.amount, b.ownerCommit);
-            uint64 index = _append(first, second, true);
+            uint64 index = _insertDeferred(first, second, true);
             emit Deposited(index, first, a.amount);
             emit Deposited(index + 1, second, b.amount);
         }

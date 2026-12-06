@@ -119,6 +119,9 @@ abstract contract EthPoolState is NativeNoteDepositsCore {
         (uint256 fee, uint256 net) = quoteFee(msg.value);
         shieldedNative += net;
         _depositNote(net, ownerCommit);
+        // Deposits fold immediately: the note is provable in the same transaction and the
+        // depositor never depends on somebody else's `commitRoot`.
+        _commitRoot();
         _fundFee(fee);
     }
 
@@ -128,6 +131,7 @@ abstract contract EthPoolState is NativeNoteDepositsCore {
         (uint256 fee, uint256 net) = quoteFee(msg.value);
         shieldedNative += net;
         _depositNotes(net, notes);
+        _commitRoot();
         _fundFee(fee);
     }
 
@@ -241,7 +245,7 @@ abstract contract EthPoolState is NativeNoteDepositsCore {
         t.funded -= r.value;
         --t.parts;
         shieldedNative += r.value;
-        uint64 at = _append(r.leaf, bytes32(0), false);
+        uint64 at = _insertDeferred(r.leaf, bytes32(0), false);
         emit Refunded(nullifier, r.leaf, at, r.value);
     }
 
@@ -331,7 +335,14 @@ abstract contract EthPoolState is NativeNoteDepositsCore {
         spent[s.nullifiers[1]] = true;
         emit NullifiersSpent(s.nullifiers[0], s.nullifiers[1]);
         shieldedNative -= debit;
-        _append(s.change[0], s.change[1], true);
+        _insertDeferred(s.change[0], s.change[1], true);
+    }
+
+    /// @notice Fold the leaves inserted since the last commit into one root. Anyone may
+    /// call it; a withdraw or a partial refund leaves its change notes here on purpose,
+    /// because 32 Poseidon levels inside the withdrawal cost more than the whole proof.
+    function commitRoot() external transition returns (bytes32) {
+        return _commitRoot();
     }
 
     function _spaceFor(uint256 leaves) private view {

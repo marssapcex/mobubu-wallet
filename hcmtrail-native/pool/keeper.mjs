@@ -2,6 +2,16 @@
 // executeBatch; it never receives a note, witness, or change/refund opening.
 export async function settleReady({ pool, read, send, report = () => {} }) {
   const state = await read();
+  // Withdrawals leave their change notes out of the tree on purpose: one 32-level fold
+  // costs more than the whole proof. Fold them once here, for every leaf that arrived
+  // since the last commit, before touching the tables.
+  if (state.pendingLeaves > 0n) {
+    try {
+      report({ commit: true, receipt: await send('commitRoot', []) });
+    } catch {
+      report({ commit: true, failed: true });
+    }
+  }
   for (const { amount, round, status } of state.batches) {
     if (status !== 'ready') continue;
     try {

@@ -155,11 +155,13 @@ test('test-only state machine: atomic 30-seat payout, exact live 18/26, partial 
   const txs = [];
   const anySender = pool.connect(await vm.provider.getSigner(1));
   await settleReady({ pool, read, send: (name, args) => send(anySender[name], ...args), report: (x) => txs.push(x) });
-  assert.equal(txs.length, 1);
-  assert.ok(txs[0].receipt.gasUsed < TX_GAS_CAP);
-  t.diagnostic(`30 actual ETH transfers in one EVM transaction (${txs[0].receipt.gasUsed} gas); fake reservation proofs in this test only`);
+  // The keeper folds pending change leaves first, so only one report is a settlement.
+  const settlements = txs.filter((x) => !x.commit);
+  assert.equal(settlements.length, 1);
+  assert.ok(settlements[0].receipt.gasUsed < TX_GAS_CAP);
+  t.diagnostic(`30 actual ETH transfers in one EVM transaction (${settlements[0].receipt.gasUsed} gas); fake reservation proofs in this test only`);
   const { net, fee } = quoteFee(amount);
-  const event = txs[0].receipt.logs.filter((l) => l.address === pool.target).map((l) => pool.interface.parseLog(l)).find((l) => l?.name === 'BatchPaid');
+  const event = settlements[0].receipt.logs.filter((l) => l.address === pool.target).map((l) => pool.interface.parseLog(l)).find((l) => l?.name === 'BatchPaid');
   assert.deepEqual(event.args.toArray(), [amount, 1n, 30n, net * 30n, fee * 30n]);
   assert.equal(await vm.provider.getBalance(to(100n)), net, 'ticket `first` pays its recipient');
   for (let i = 31n; i < 60n; i++) assert.equal(await vm.provider.getBalance(to(i)), net, 'every seat pays the same net');

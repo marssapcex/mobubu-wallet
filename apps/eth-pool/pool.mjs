@@ -244,7 +244,7 @@ function renderBackup(s) {
       btn.onclick = () => run(async () => {
         feedback('Đang hoàn ETH về note đã lưu…');
         const receipt = await tx('refundPart', [r.terms, r.nullifier]);
-        await getSnapshot();
+        await foldTree();
         feedback(`Đã hoàn ${fmt(r.value)} ETH về note. Giao dịch ${short(receipt.hash)}.`);
       });
       div.append(btn);
@@ -267,6 +267,15 @@ async function getSnapshot() {
   renderBackup(s);
   updateWithdrawQuote();
   return s;
+}
+
+// Withdrawals leave their change notes out of the tree on purpose: one 32-level fold costs
+// more than the whole proof. Anyone may fold them, so the lab does it right after a
+// transaction that appended leaves and before the next proof reads the root.
+async function foldTree() {
+  const s = await api('snapshot');
+  if (BigInt(s.pendingLeaves) > 0n) await tx('commitRoot', []);
+  return getSnapshot();
 }
 
 async function refreshStaking() {
@@ -432,13 +441,14 @@ async function prepareAndSend(action, s) {
   };
   if (!refund && !change.length) {
     await send();
-    await getSnapshot().catch(() => {});
+    await foldTree().catch(() => {});
     return;
   }
   const changeValue = change.reduce((sum, n) => sum + n.value, 0n);
   showStage({ title: refund ? 'Lưu note để có thể hoàn' : 'Lưu note tiền dư',
     details: `${refund ? `Giữ chỗ ${fmt(value)} ETH, không thu phí lúc giữ.` : `Nhận ${fmt(leg.amount)} ETH, phí ${fmt(leg.fee)} ETH.`} Đích ${short(action.recipient)}. Tiền dư vào note: ${fmt(changeValue)} ETH.`,
-    backup: newNotes, send, confirm: refund ? 'Đã lưu note · Xác nhận giữ chỗ ↗' : 'Đã lưu note · Rút ETH thử ↗' });
+    backup: newNotes, send: async () => { await send(); await foldTree().catch(() => {}); },
+    confirm: refund ? 'Đã lưu note · Xác nhận giữ chỗ ↗' : 'Đã lưu note · Rút ETH thử ↗' });
   feedback('Proof đã sẵn sàng. Chưa gửi giao dịch.');
 }
 

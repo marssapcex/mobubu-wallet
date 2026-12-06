@@ -90,7 +90,7 @@ const headers = {
 };
 const response = (res, data, status = 200) => res.writeHead(status, { ...headers, 'content-type': 'application/json; charset=utf-8' }).end(json(data));
 
-const actions = new Set(['deposit', 'depositBatch', 'withdraw', 'reserve', 'refundPart', 'executeBatch']);
+const actions = new Set(['deposit', 'depositBatch', 'withdraw', 'reserve', 'refundPart', 'executeBatch', 'commitRoot']);
 const integer = (v) => typeof v === 'string' && /^(0|[1-9][0-9]{0,77})$/.test(v);
 async function body(req, limit) {
   const chunks = [];
@@ -105,7 +105,9 @@ async function body(req, limit) {
 
 async function submitPool(b, vm) {
   const { pool, config } = vm;
-  if (Object.keys(b).sort().join(',') !== 'chainId,data,pool,value' || b.pool !== pool.target || b.chainId !== config.chainId ||
+  // The browser reads chainId from /config as a decimal string; the server holds a BigInt.
+  if (Object.keys(b).sort().join(',') !== 'chainId,data,pool,value' || b.pool !== pool.target ||
+      !integer(b.chainId) || BigInt(b.chainId) !== BigInt(config.chainId) ||
       typeof b.data !== 'string' || !/^0x(?:[0-9a-fA-F]{2})+$/.test(b.data) || !integer(b.value)) {
     throw new Error('Chỉ nhận calldata công khai của pool này và giá trị wei.');
   }

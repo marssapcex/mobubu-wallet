@@ -39,7 +39,12 @@ abstract contract NativeNoteTree {
     /// a browser), so the window has to cover that wait, not just one block.
     uint256 public constant ROOT_HISTORY = 100;
 
+    /// @dev Leaves inserted so far. Leaf `i` is known from its `LeafAppended` log
+    /// immediately, even while the root is still folding.
     uint64 public leafCount;
+    /// @dev Leaf count covered by `currentRoot`. `leafCount - publishedCount` is the
+    /// number of leaves waiting for the next `commitRoot`.
+    uint64 public publishedCount;
     bytes32 public currentRoot;
     bytes32[TREE_DEPTH] private frontier;
 
@@ -71,39 +76,56 @@ abstract contract NativeNoteTree {
             node = poseidon.hash2(node, _zeroAt(empty, level));
         }
         emit LeafAppended(0, leaf);
+        leafCount = 1;
         _publish(node, 1);
     }
 
-    function _append(bytes32 first, bytes32 second, bool pair) internal returns (uint64 index) {
+    /// @dev Insert without folding the rightmost path to a root. One leaf costs the
+    /// carries it triggers (0.5 hash on average) instead of a full 32-level walk, and
+    /// `_commitRoot` pays the single 32-hash fold once for every leaf inserted since.
+    function _insertDeferred(bytes32 first, bytes32 second, bool pair) internal returns (uint64 index) {
         index = leafCount;
         uint256 k = uint256(index);
         if (k + (pair ? 2 : 1) > MAX_LEAVES) revert NoteTreeFull();
-        bytes32 node = first;
         emit LeafAppended(index, first);
+        _walk(first, k);
         if (pair) {
-            // Insert the left leaf into the frontier, then walk the right leaf to the root.
-            uint256 level;
-            for (uint256 path = k; path & 1 != 0; path >>= 1) {
-                node = poseidon.hash2(frontier[level], node);
-                ++level;
-            }
-            frontier[level] = node;
             ++k;
-            node = second;
             emit LeafAppended(uint64(k), second);
+            _walk(second, k);
         }
-        uint256 p = k;
+        leafCount = uint64(k + 1);
+    }
+
+    /// @dev Carry one node up the rightmost path until it lands on an empty level.
+    function _walk(bytes32 node, uint256 path) private {
+        uint256 level;
+        while (path & 1 != 0) {
+            node = poseidon.hash2(frontier[level], node);
+            path >>= 1;
+            ++level;
+        }
+        frontier[level] = node;
+    }
+
+    /// @dev Fold every leaf inserted since the last commit into one root. Permissionless:
+    /// the caller pays 32 hashes once and all of those leaves become provable at once.
+    function _commitRoot() internal returns (bytes32 root) {
+        uint64 count = leafCount;
+        if (count == publishedCount) return currentRoot;
+        root = _foldFrontier(uint256(count));
+        _publish(root, count);
+    }
+
+    function _foldFrontier(uint256 count) private view returns (bytes32 node) {
         bytes memory empty = EMPTY_SUBTREES;
+        node = bytes32(0);
         for (uint256 level; level < TREE_DEPTH; ++level) {
-            if (p & 1 == 0) {
-                frontier[level] = node;
-                node = poseidon.hash2(node, _zeroAt(empty, level));
-            } else {
-                node = poseidon.hash2(frontier[level], node);
-            }
-            p >>= 1;
+            node = count & 1 == 1
+                ? poseidon.hash2(frontier[level], node)
+                : poseidon.hash2(node, _zeroAt(empty, level));
+            count >>= 1;
         }
-        _publish(node, uint64(k + 1));
     }
 
     function _zeroAt(bytes memory empty, uint256 level) private pure returns (bytes32 z) {
@@ -120,7 +142,7 @@ abstract contract NativeNoteTree {
 
     function _publish(bytes32 root, uint64 count) private {
         currentRoot = root;
-        leafCount = count;
+        publishedCount = count;
         // Bytecode is at the EIP-170 edge, so the ring walk stays minimal: a root
         // can never repeat (Poseidon collision), so the evicted entry always
         // points at this slot.

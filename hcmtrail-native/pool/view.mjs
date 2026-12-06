@@ -4,10 +4,11 @@ export async function readPool(pool, provider, fromBlock, { snapshot = false } =
   const blockTag = block.number;
   const topics = ['BatchOpened', 'TicketQueued', 'BatchPaid'];
   if (snapshot) topics.push('LeafAppended', 'NullifiersSpent', 'PartReserved', 'Refunded');
-  const [logs, shielded, reserved, root, leafCount] = await Promise.all([
+  const [logs, shielded, reserved, root, leafCount, publishedCount] = await Promise.all([
     provider.getLogs({ address: pool.target, fromBlock, toBlock: blockTag,
       topics: [topics.map((name) => pool.interface.getEvent(name).topicHash)] }),
-    pool.shieldedNative({ blockTag }), pool.reservedNative({ blockTag }), pool.currentRoot({ blockTag }), pool.leafCount({ blockTag }),
+    pool.shieldedNative({ blockTag }), pool.reservedNative({ blockTag }), pool.currentRoot({ blockTag }),
+    pool.leafCount({ blockTag }), pool.publishedCount({ blockTag }),
   ]);
   const rounds = new Map();
   const leaves = [], nullifiers = [], reservations = [], refunded = [];
@@ -49,6 +50,9 @@ export async function readPool(pool, provider, fromBlock, { snapshot = false } =
   // Expired tables are public too: a participant needs to see that the table closed
   // without filling it, because that is exactly when the refund is available.
   const expired = rows.filter((row) => row.status === 'expired');
-  return { block: blockTag, timestamp: block.timestamp, shielded, reserved, root, leafCount, batches, recent, expired,
+  // `root` only commits leaves up to `publishedCount`; leaves appended afterwards are
+  // public (their LeafAppended log carries the index) but unprovable until commitRoot.
+  const pendingLeaves = leafCount - publishedCount;
+  return { block: blockTag, timestamp: block.timestamp, shielded, reserved, root, leafCount, publishedCount, pendingLeaves, batches, recent, expired,
     ...(snapshot ? { leaves, nullifiers, reservations, refunded, history: rows } : {}) };
 }
