@@ -346,7 +346,7 @@ abstract contract EthPoolState is NativeNoteDepositsCore {
     }
 
     function _spaceFor(uint256 leaves) private view {
-        if (uint256(leafCount) + reservedRefundLeaves + leaves > (1 << TREE_DEPTH)) revert NoteTreeFull();
+        if (uint256(leafCount) + reservedRefundLeaves + leaves >= MAX_LEAVES) revert NoteTreeFull();
     }
 
     function _recipient(address to) internal view {

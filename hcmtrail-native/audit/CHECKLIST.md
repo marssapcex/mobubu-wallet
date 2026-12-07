@@ -24,7 +24,7 @@ npm test && npm run build:pool:legacy
 ```
 
 Kỳ vọng: (a) `24 passed; 0 failed`; (b) `6 invariants passed`; (c) `36 pass` và
-`pool runtime 16237 B` (trần EIP-170 là 24.576 B → còn **8.339 B**).
+`pool runtime 16248 B` (trần EIP-170 là 24.576 B → còn **8.328 B**).
 Số (a) giảm từ 34 xuống 24 vì `NetworkScenarios.t.sol` (9 bài) đã bị xoá cùng toàn bộ
 đường liên mạng Arbitrum/Base.
 
@@ -126,7 +126,7 @@ Hàm chưa phủ và lý do (đã kiểm, **không** phải bỏ sót):
 - [x] Bộ audit Solidity: 24 test PASS sau khi xoá 9 bài liên mạng (fuzz 3.145.728 + stateful 1.572.864 lời gọi cũ + chiến dịch mới)
 - [x] Chiến dịch stateful chạy lại trên **bản đã sửa** với `FOUNDRY_PROFILE=stateful`
 - [x] `npm test` 37/37 PASS trên bản đã sửa
-- [x] Kích thước: pool runtime **16.237 B** / trần 24.576 B (còn **8.339 B**) sau khi bỏ liên mạng và gộp cây theo lô
+- [x] Kích thước: pool runtime **16.248 B** / trần 24.576 B (còn **8.328 B**) sau khi bỏ liên mạng và gộp cây theo lô
 - [x] Không đổi ABI công khai, không đổi storage layout (chỉ thêm biến `full` cục bộ)
 - [x] Mọi phát hiện F-1…F-8 có dòng trong mục 2 với trạng thái và bằng chứng
 - [x] `docs/AUDIT-SOLIDITY.md` phản ánh trạng thái sau sửa (mục 4 mới)

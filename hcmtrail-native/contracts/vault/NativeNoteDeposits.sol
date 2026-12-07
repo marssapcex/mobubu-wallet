@@ -46,7 +46,7 @@ abstract contract NativeNoteDepositsCore is NativeNoteTree {
         uint256 n = notes.length;
         firstIndex = leafCount;
         if (n == 0 || net == 0) revert InvalidAmount();
-        if (uint256(firstIndex) + n > (uint256(1) << TREE_DEPTH)) revert NoteTreeFull();
+        if (uint256(firstIndex) + n >= MAX_LEAVES) revert NoteTreeFull();
         uint256 left = net;
         for (uint256 i; i < n; ++i) {
             uint256 value = notes[i].amount;

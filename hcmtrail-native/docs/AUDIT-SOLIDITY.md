@@ -20,7 +20,7 @@ Ngày: 2026-11-18 · Nhánh `arena/32000e7e-mobubu-wallet` · Phạm vi: **chỉ
   test đỏ-trước-xanh-sau; F-6 đã sửa comment. Sau khi sửa, toàn bộ **24 test audit PASS**
   (9 bài liên mạng đã bị xoá cùng `NetworkScenarios.t.sol` khi bỏ Arbitrum/Base), chiến
   dịch stateful chạy lại trên **chính bản đã sửa** (393.216 lời gọi) PASS, và `npm test`
-  **37/37 PASS**. Runtime pool hiện là **16.237 B** (trần EIP-170 24.576 B, còn **8.339 B**):
+  **37/37 PASS**. Runtime pool hiện là **16.248 B** (trần EIP-170 24.576 B, còn **8.328 B**):
   bỏ phần liên mạng trả lại gần 8,7 KB, rồi gộp cây theo lô lấy lại 346 B.
 - Checklist chống bỏ sót: **`audit/CHECKLIST.md`** (phát hiện → bản sửa → bài test →
   bảng phủ → điều kiện merge).
@@ -408,6 +408,74 @@ Hệ quả cần audit lại:
 Chưa có bất biến Foundry cho (1)–(4); bộ Forge chưa chạy lại được trong sandbox này. Đây là
 việc đầu tiên cần làm khi có Foundry.
 
+### 5.8 Vòng audit 5 — biên dung lượng cây note, và mức tối ưu đã đạt
+
+Đọc lại `NativeNoteTree` → `NativeNoteDeposits` → `NativeStark` → `EthPoolState` → `EthFeeStaking`
+trên mã sau khi gộp cây. Một chỗ sai biên, đã sửa; không có lỗi mất tiền mới.
+
+**T-1 (Thông tin, trước khi sửa là không tới được) — cây đầy cần tầng thứ 33.**
+`_foldFrontier(count)` đọc `frontier[0..31]` và coi chính `count` là đường đi. Khi
+`count == 2^32` thì 32 bit thấp đều bằng 0, vòng gộp trả về root của **cây rỗng**; và `_walk`
+của lá cuối (chỉ số `2^32-1`, 32 bit đều 1) ghi vào `frontier[32]`, ngoài mảng. Lỗi không tới
+được: `_insertDeferred` bản cũ chặn ở `k + 1 > MAX_LEAVES`, nên lá cuối vẫn lọt qua cửa kiểm
+rồi revert ngay trong `_walk` (Solidity kiểm biên mảng) — giao dịch hoàn tiền, không root sai
+nào được công bố. Bản sửa:
+
+1. `_insertDeferred` dừng sớm một lá: `k + (pair ? 2 : 1) >= MAX_LEAVES`. Mất 1 lá trong
+   4.294.967.296; đổi lại vòng gộp chỉ cần 32 tầng, không cần nhánh thứ 33 mà không ai chạm tới.
+2. `_walk` có biên `level < TREE_DEPTH`, để một thay đổi sau này không thể ghi quá mảng.
+3. `MAX_LEAVES` thành `internal`; `_spaceFor`, `_depositNotes` và `_insertDeferred` cùng dùng
+   **một** ngưỡng (trước đó hai chỗ so `>` với `1 << TREE_DEPTH`, lệch nhau một lá so với chỗ thứ ba).
+
+Bytecode: pool runtime **16.248 B** (trước vòng này 16.237 B), init+args **30.640 B**, cách trần
+EIP-170 8.328 B. `npm test` **37/37** trên cây sau khi sửa.
+
+Chứng minh vòng gộp (làm tay, không chỉ dựa vào test): `frontier[L]` giữ nút chờ của tầng `L`,
+bit thứ `L` của `count` cho biết tầng đó đã đủ cặp chưa, còn `EMPTY_SUBTREES[L]` là cây con rỗng
+của tầng `L`. Quy nạp theo `count` cho `1 ≤ count ≤ 2^32-2` khớp với cây dựng lại từ log
+`LeafAppended` — đúng ở các ca 1, 2, 3 lá và ở ca chèn theo cặp của `depositBatch`.
+
+Đọc lại, không thấy vấn đề:
+
+- `NativeStark`: ghim template evaluator bằng **cả sáu** vị trí liên kết và hash từng chunk, so
+  `a != b` trước khi lấy địa chỉ nên hai liên kết lệch nhau bị bắt; `MIN_PROOF_BYTES` chặn trước
+  mọi `proof[a:b]`; `try/catch` chỉ biến revert của verifier thành `InvalidStarkProof`, không có
+  đường nào trả về `true` mà không qua `ok`. `MAX_PROOF_BYTES` 128.000 B rộng hơn proof đo được
+  (94–96 KB).
+- `NativeNoteDeposits`: phí tính **một lần** trên `msg.value` rồi mới chia note, và
+  `sum(note.amount) == net` được kiểm trước khi ghi — không tạo được giá trị. `header` xếp
+  `amount` (hai nửa 32 bit) | `asset` << 128 | `NOTE_DOMAIN` << 192, các trường không chồng nhau
+  vì `amount ≤ Goldilocks.MAX_VALUE < 2^64`.
+- `EthPoolState`: `quoteFee` tách thương và dư trước khi nhân nên đúng với mọi `uint256` và luôn
+  làm tròn xuống; `transition` chặn sai chain, chặn tái nhập; `_recipient` loại `address(0)`,
+  chính pool và `feeStaking`; mọi đường chi tiêu đều đi qua `_consume`/`_verifyNote`.
+- `EthFeeStaking`: cuộn kỳ theo `block.timestamp` bằng chỉ số luỹ kế, không danh sách; trần
+  `MAX_RELAY_REWARD` mỗi lô và `MIN_RELAY_STAKE` giữ rebate không mở đường rút quỹ.
+
+Còn treo, không đổi: bất biến Foundry cho `publishedCount ≤ leafCount` và tính sống của
+`commitRoot`; bộ Forge vẫn chưa chạy lại được ở đây. `EthFeeStaking.checkpoint()` không có caller
+trong repo — giữ lại vì là đường bảo trì công khai (15 dòng, không trạng thái mới), không phải
+code chết cần xoá.
+
+#### Đã tối ưu đủ chưa
+
+| Hạng mục | Số đo | Ghi chú |
+|---|---|---|
+| `withdraw` trước khi gộp cây | 8.238.300 gas (proof 95.656 B) | lịch sử, trước `d72b33a` |
+| `withdraw` sau khi gộp cây | **4.065.770 / 4.086.837 / 4.105.502** gas (94.184 / 95.752 / 96.488 B) | ba lần chạy CI thật |
+| Sàn EIP-7623 cho calldata đó | ≈ 3,88 M gas (21.000 + 10 × token, token ≈ 96.488 × 4) | không phụ thuộc Solidity |
+| Phần Solidity còn cắt được | ≈ 0,2 M trên 4,1 M (≤ 5 %) | gồm verify, gộp 32 tầng, Poseidon, vòng root |
+| `commitRoot` khi có 2 lá chờ | 4.345.855–4.347.941 gas | 32 phép băm Poseidon + SSTORE |
+| `deposit` (tự gộp) | 4.711.334 gas | cố ý: người nạp không phụ thuộc ai |
+
+Kết luận: ở tầng Solidity đã tối ưu gần hết — 8,24 M → 4,07 M (−50,6 %), và phần còn lại trên
+sàn EIP-7623 chỉ khoảng 0,2 M. Muốn xuống nữa thì phải **giảm kích thước proof**, không phải sửa
+hợp đồng: (Mức 2) 18 truy vấn thay vì 19, kèm tính lại offset trong `NativeStark` — đổi
+`STARK_PARAMS`, `proof.bin` và `prover.wasm`, chỉ đo được trên CI; (Mức 3) tự viết statement
+riêng thay vì bám `transfer-eth-shape1`. Cả hai đều là việc của một vòng mới, không phải chỉnh
+nhỏ. `deposit` 4,71 M là chi phí cố ý (gộp ngay cho chính người nạp); `depositBatch` chia đều
+vòng gộp đó cho nhiều note.
+
 ## 6. Khoảng trống và rủi ro chưa kiểm
 
 1. **Echidna 2.4.0 chưa chạy.** Asset `echidna-2.4.0-x86_64-linux.tar.gz`
@@ -442,6 +510,6 @@ việc đầu tiên cần làm khi có Foundry.
 
 Xem `audit/README.md` (lệnh, seed, cấu hình) và `audit/CHECKLIST.md` (map phát hiện →
 bản sửa → bài test, bảng phủ, điều kiện merge). Seed fuzz mặc định `0x4a554e4532303236`,
-chain ID 31337, solc 0.8.24 (Paris), optimizer 200 cho engine STARK / 1 cho pool. Chiến dịch stateful đầy đủ dùng
+chain ID 31337, solc 0.8.24 (Paris), optimizer 200 cho cả engine STARK và pool (một build duy nhất). Chiến dịch stateful đầy đủ dùng
 `FOUNDRY_PROFILE=stateful` (512 × 128, `fail_on_revert = false`) vì mục tiêu dùng chung
 với Medusa/Echidna phơi cả hợp đồng thật, nơi lời gọi ngẫu nhiên revert theo thiết kế.

@@ -7,7 +7,7 @@ import {Goldilocks} from "../vendor/nonos/libraries/Goldilocks.sol";
 /// Append-only depth-32 note tree. Leaf 0 commits to the deployment domain, not to money.
 abstract contract NativeNoteTree {
     uint256 public constant TREE_DEPTH = 32;
-    uint256 private constant MAX_LEAVES = 1 << TREE_DEPTH;
+    uint256 internal constant MAX_LEAVES = 1 << TREE_DEPTH;
 
     // z[0] = 0; z[i+1] = Poseidon.hash2(z[i], z[i]). The integration tests rebuild
     // the tree independently from this recurrence. Baking the empty levels in
@@ -86,7 +86,11 @@ abstract contract NativeNoteTree {
     function _insertDeferred(bytes32 first, bytes32 second, bool pair) internal returns (uint64 index) {
         index = leafCount;
         uint256 k = uint256(index);
-        if (k + (pair ? 2 : 1) > MAX_LEAVES) revert NoteTreeFull();
+        // Stop one leaf short of capacity: the fold reads frontier[0..31] and treats
+        // `count` itself as the path, so a completely full tree would need a
+        // thirty-third level. Losing one leaf out of 2^32 is cheaper than a branch
+        // nobody can ever test.
+        if (k + (pair ? 2 : 1) >= MAX_LEAVES) revert NoteTreeFull();
         emit LeafAppended(index, first);
         _walk(first, k);
         if (pair) {
@@ -100,7 +104,10 @@ abstract contract NativeNoteTree {
     /// @dev Carry one node up the rightmost path until it lands on an empty level.
     function _walk(bytes32 node, uint256 path) private {
         uint256 level;
-        while (path & 1 != 0) {
+        // `path < 2^32 - 1` follows from the capacity check, so the loop always stops
+        // at an empty level; the bound is here so a future change cannot index past
+        // the frontier array.
+        while (path & 1 != 0 && level < TREE_DEPTH) {
             node = poseidon.hash2(frontier[level], node);
             path >>= 1;
             ++level;
