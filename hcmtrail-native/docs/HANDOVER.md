@@ -13,7 +13,7 @@ chưa viết**, và nghiệm thu bằng lệnh nào. Không có mục nào ở �
 | Verifier + chương trình STARK | `contracts/vendor/nonos/**` (MIT), `spec/not-before/**` (161 KB, gồm proof thật) | ✅ |
 | Prover | `pool/prover-wasm.rs`, `pool/wasm.mjs`, `scripts/build-pool-wasm.sh`, worker ở gốc repo `apps/eth-pool/proof-worker.mjs` | ⚠️ binary phải tự build |
 | Client | `pool/protocol.mjs`, `local.mjs`, `view.mjs`, `keeper`, `relayer` | ✅ module, không CLI |
-| Test | `test/*.test.mjs` (22), `audit/solidity/*.t.sol` (34) | ✅ |
+| Test | `test/*.test.mjs` (37), `audit/solidity/*.t.sol` (34) | ✅ |
 | Tài liệu | `README.md`, `SECURITY.md`, `LICENSES.md`, `docs/*`, `audit/CHECKLIST.md` | ✅ |
 | Deploy | `scripts/build-vault.mjs` (devnet only) | ⚠️ chưa có mainnet |
 
@@ -22,7 +22,7 @@ chưa viết**, và nghiệm thu bằng lệnh nào. Không có mục nào ở �
 ```bash
 cd hcmtrail-native
 npm i                            # 1
-npm run build:pool:legacy        # 2 → 30.629 / 16.237 / 8.843 B (runtime cách trần EIP-170 8.339 B)
+npm run build:pool:legacy        # 2 → 30.640 / 16.248 / 8.843 B (runtime cách trần EIP-170 8.328 B)
 npm test                         # 3 → 37/37 (đo được ~115 s)
 npm run check:stark              # 4 → toàn bộ pin KHỚP
 node -e 'console.log(require("./contracts/vendor/nonos/spec/not-before/transfer-eth-shape1/publics.json").publics.length)'  # 5 → 37
@@ -92,3 +92,18 @@ cây; chưa đo lại vì sandbox này không có Foundry.
 | Bảng rút 3–30 ghế, xếp hạng, relayer tự chi | `docs/ETH-BOARD.md` |
 | Checklist đầy đủ để dựng mixer cross-chain PQ | `docs/BUILD-A-MIXER.md` |
 | License từng phần | `LICENSES.md` |
+
+## 7. Đã xoá khỏi repo (vòng dọn dẹp 2026-11-18)
+
+Repo này từng chứa cả thứ không liên quan tới ví. Đã xoá, và mọi thứ vẫn lấy lại được từ lịch sử
+(`git checkout ff562a8 -- <đường dẫn>`):
+
+| Đã xoá | Vì sao |
+| --- | --- |
+| `research/continuum/**` (60 file, 837 KB) | dự án nghiên cứu thị trường Aave V4 riêng, không dòng nào được ví hay test dùng |
+| `docs/WHITEPAPER.md`, `docs/WHITEPAPER.en.md` | bản thiết kế 4 chain (HyperEVM/TRON/Arbitrum/Base) đã bỏ từ vòng 4 |
+| `docs/whitepaper/*.pdf` | bản xuất PDF của hai tài liệu trên và của whitepaper pool 0.1; nguồn Markdown vẫn còn |
+
+Giữ lại `docs/WHITEPAPER.eth-pool.vi.md` (bản nghiên cứu 0.1 của đúng pool này, có ghi rõ là bản
+trước phí/staking và trỏ sang tài liệu hiện hành); chỉ sửa con số mục tiêu lô 5–100 thành 3–30 cho
+khớp hợp đồng.

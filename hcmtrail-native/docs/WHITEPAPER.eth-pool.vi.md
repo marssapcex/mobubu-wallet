@@ -8,7 +8,7 @@ Bản nghiên cứu 0.1 · Ngày 18 tháng 11 năm 2026 · Ethereum devnet 31337
 
 ## Tóm tắt
 
-hcmtrail ETH Pool là thiết kế pool **chỉ nhận và trả ETH trên cùng một chain Ethereum**. Người dùng nạp theo số nguyên wei và giữ một *note* — dữ liệu riêng cho phép chi cam kết đã nạp. Trình duyệt tạo bằng chứng STARK từ note; hợp đồng kiểm bằng chứng mà không yêu cầu công bố bí mật chi hay vị trí lá đã dùng. Người dùng có thể rút ngay, hoặc giữ chỗ trong một lô mà mọi lượt nhận cùng số wei. Khi đủ 5–100 lượt theo mục tiêu của lô, **một giao dịch nguyên tử** trả toàn bộ. Nếu lô không thanh toán đúng hạn, phần đã giữ chỗ có thể trở về một note đã được proof ràng buộc.
+hcmtrail ETH Pool là thiết kế pool **chỉ nhận và trả ETH trên cùng một chain Ethereum**. Người dùng nạp theo số nguyên wei và giữ một *note* — dữ liệu riêng cho phép chi cam kết đã nạp. Trình duyệt tạo bằng chứng STARK từ note; hợp đồng kiểm bằng chứng mà không yêu cầu công bố bí mật chi hay vị trí lá đã dùng. Người dùng có thể rút ngay, hoặc giữ chỗ trong một lô mà mọi lượt nhận cùng số wei. Khi đủ số lượt theo mục tiêu của lô (lab hiện hành: 3–30), **một giao dịch nguyên tử** trả toàn bộ. Nếu lô không thanh toán đúng hạn, phần đã giữ chỗ có thể trở về một note đã được proof ràng buộc.
 
 Điểm thiết kế chính là **xác minh quyền chi khi giữ chỗ, không khi thanh toán lô**. Nhờ đó, giao dịch cuối không phải chạy lại từng STARK. Các phép đo trên máy ảo local gồm một lần rút bằng proof WASM và một lô năm lượt được cấp tiền, xác minh và chi trả trong VM. Cơ chế lô làm các khoản chi bằng nhau và đồng thời; nó không giấu địa chỉ nhận hay chứng minh số người tham gia độc lập.
 

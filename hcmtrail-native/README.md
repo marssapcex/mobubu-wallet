@@ -39,11 +39,11 @@ contracts/
   ethereum/   EthShieldedPool · EthPoolState · EthFeeStaking · HcmtToken
   vault/      NativeNoteDeposits · NativeNoteTree · NativeStark
   vendor/nonos/  verifier MIT + chunk0..2.hex + spec/not-before (chương trình + vector)
-  research/stark256/  FRI nghiên cứu (không dùng cho tiền thật)
+  contracts/research/stark256/  FRI nghiên cứu (không dùng cho tiền thật)
 pool/         protocol · local · view · keeper · relayer · cli · release-policy · wasm · prover-wasm.rs
 # (gốc repo, ngoài thư mục này)
 apps/eth-pool/  proof-worker.mjs (Web Worker, 18 dòng) + pool.mjs + index.html
-test/         *.test.mjs (36: pool, board, staking, token, relayer, 256-FRI, note-tree, cli) + fixtures/*.sol
+test/         *.test.mjs (37: pool, board, staking, token, relayer, 256-FRI, note-tree, cli, preview) + fixtures/*.sol
 audit/        solidity/ (24 test Forge, 3 campaign) + CHECKLIST.md + medusa/echidna config
 docs/         AUDIT-SOLIDITY · HANDOFF-STARK · HANDOVER · ETH-POOL · ETH-FEE-STAKING · …
 scripts/      build-vault.mjs (npm solc) · build-pool-wasm.sh (rustc 1.88.0) · check-stark-pins
@@ -53,7 +53,7 @@ scripts/      build-vault.mjs (npm solc) · build-pool-wasm.sh (rustc 1.88.0) ·
 
 ```bash
 npm i
-npm run build:pool:legacy      # 30.629 B init+args · 16.237 B runtime · 8.843 B staking
+npm run build:pool:legacy      # 30.640 B init+args · 16.248 B runtime · 8.843 B staking
 npm test                       # 37/37 (đã đo: ~115 s)
 npm run check:stark            # sha256 mọi pin + đối chiếu 37 word, không cần toolchain
 ```
@@ -102,8 +102,8 @@ PROVER_BROWSER=1 CHROMIUM_LIBS=<dir chứa libnss3.so> npm run test:prover:brows
   dịch của người dùng không còn bị cây Merkle chi phối. Join chắc chắn revert (trùng địa chỉ
   nhận) tốn **61.350** gas thay vì ~5 M: kiểm tra trước khi hash.
 - F-7 **đã sửa**: root chỉ sống 100 lần publish (giống Tornado), proof trên root cũ bị
-  `UnknownRoot`. Runtime pool sau khi bỏ liên mạng và gộp cây theo lô còn **16.237 B**, cách trần EIP-170
-  (24.576 B) **8.339 B** — có chỗ cho tính năng mới, nhưng vẫn phải đo lại trước mỗi commit.
+  `UnknownRoot`. Runtime pool sau khi bỏ liên mạng và gộp cây theo lô còn **16.248 B**, cách trần EIP-170
+  (24.576 B) **8.328 B** — có chỗ cho tính năng mới, nhưng vẫn phải đo lại trước mỗi commit.
 - zk-STARK: verifier + chương trình + vector đã ghim và kiểm bằng hash; prover phải tự build.
 - Gas đã tối ưu: rút **4.086.837 gas** với proof 95.752 B (trước đây 8.238.300), nhờ chèn lá
   theo lô + `commitRoot()` permissionless; đánh đổi là note tiền dư chờ một lần gộp.
@@ -120,4 +120,4 @@ PROVER_BROWSER=1 CHROMIUM_LIBS=<dir chứa libnss3.so> npm run test:prover:brows
 [Staking](docs/ETH-FEE-STAKING.md) · [Relayer + lô 20 địa chỉ](docs/ETH-RELAYER.md) ·
 [Verifier pins](docs/VAULTS.md) · [HCFR v2 nghiên cứu](docs/ETH-POOL-STARK256.md) ·
 [Bàn giao](docs/HANDOVER.md) · [Cần gì để dựng mixer](docs/BUILD-A-MIXER.md) ·
-[Whitepaper](docs/WHITEPAPER.md)
+[Whitepaper](docs/WHITEPAPER.eth-pool.vi.md)
