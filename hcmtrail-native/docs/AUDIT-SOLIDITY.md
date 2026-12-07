@@ -377,9 +377,11 @@ của statement join-split 2-vào/2-ra (`stark_proofs/src/shield/join/`, gọi l
 ấy chính là **sàn calldata EIP-7623** của proof 97.156 byte, không phải chi phí thực thi).
 Pool này từng đo **8,24 M** vì chèn hai lá cây ngay trong giao dịch rút; sau khi chuyển sang
 chèn theo lô + `commitRoot` (mục 5.7) giao dịch rút còn **4.086.837 gas** với proof 95.752
-byte — sàn của chính nó khoảng 3,87 M, nên phần vượt chỉ còn ~0,2 M. Chênh lệch còn lại là
-kích thước proof, không phải Solidity. Kích thước proof đổi theo witness: lần đo thứ hai trên
-CI là 96.488 byte và **4.105.502 gas**, tức khoảng 4,1 M chứ không phải một hằng số.
+byte, và lần đo thứ ba (proof 93.096 byte) còn **4.037.640 gas**. Kích thước proof đổi theo
+witness, và gas đi theo kích thước ấy khoảng 20 gas mỗi byte, nên con số đúng là một khoảng
+4,04–4,11 M chứ không phải hằng số. Sàn EIP-7623 của chính các proof đó là 3,73–3,88 M, thấp
+hơn chi phí chuẩn, nên thứ đang ràng buộc là calldata (~1,5 M) + verifier (~2,0 M), không phải
+phần hợp đồng pool.
 
 ### 5.7 Gộp cây theo lô (thay đổi sau audit)
 
@@ -462,17 +464,20 @@ code chết cần xoá.
 | Hạng mục | Số đo | Ghi chú |
 |---|---|---|
 | `withdraw` trước khi gộp cây | 8.238.300 gas (proof 95.656 B) | lịch sử, trước `d72b33a` |
-| `withdraw` sau khi gộp cây | **4.065.770 / 4.086.837 / 4.105.502** gas (94.184 / 95.752 / 96.488 B) | ba lần chạy CI thật |
-| Sàn EIP-7623 cho calldata đó | ≈ 3,88 M gas (21.000 + 10 × token, token ≈ 96.488 × 4) | không phụ thuộc Solidity |
-| Phần Solidity còn cắt được | ≈ 0,2 M trên 4,1 M (≤ 5 %) | gồm verify, gộp 32 tầng, Poseidon, vòng root |
+| `withdraw` sau khi gộp cây | **4.037.640 / 4.065.770 / 4.086.837 / 4.105.502** gas | bốn lần chạy CI thật, proof 93.096–96.488 B |
+| Pool tự thân (proof giả cùng khối lượng cây) | 466.694 gas | 11,5 % tổng; phần còn lại là verifier |
+| Calldata proof | 93–96 KB × 16 gas ≈ 1,49–1,54 M | 36–38 % tổng, không cắt được bằng Solidity |
+| Sàn EIP-7623 | 3,73–3,88 M (21.000 + 10 × token) | thấp hơn chi phí chuẩn, nên chi phí chuẩn đang ràng buộc |
+| Độ dốc theo proof | ≈ 20 gas mỗi byte proof | đo từ chính bốn lần chạy trên |
 | `commitRoot` khi có 2 lá chờ | 4.345.855–4.347.941 gas | 32 phép băm Poseidon + SSTORE |
 | `deposit` (tự gộp) | 4.711.334 gas | cố ý: người nạp không phụ thuộc ai |
 
-Kết luận: ở tầng Solidity đã tối ưu gần hết — 8,24 M → 4,07 M (−50,6 %), và phần còn lại trên
-sàn EIP-7623 chỉ khoảng 0,2 M. Muốn xuống nữa thì phải **giảm kích thước proof**, không phải sửa
-hợp đồng: (Mức 2) 18 truy vấn thay vì 19, kèm tính lại offset trong `NativeStark` — đổi
-`STARK_PARAMS`, `proof.bin` và `prover.wasm`, chỉ đo được trên CI; (Mức 3) tự viết statement
-riêng thay vì bám `transfer-eth-shape1`. Cả hai đều là việc của một vòng mới, không phải chỉnh
+Kết luận: ở tầng Solidity đã tối ưu gần hết — 8,24 M → **4,04 M** (−51 %). Trong 4,04 M đó,
+0,47 M là hợp đồng pool, ~2,05 M là verifier ghim (mã MIT của upstream, không sửa), và ~1,5 M là
+calldata của proof. Muốn xuống nữa thì phải **giảm kích thước proof**, không phải sửa hợp đồng:
+(Mức 2) 18 truy vấn thay vì 19, kèm tính lại offset trong `NativeStark` — đổi `STARK_PARAMS`,
+`proof.bin` và `prover.wasm`, chỉ đo được trên CI; (Mức 3) tự viết statement riêng thay vì bám
+`transfer-eth-shape1`. Cả hai đều là việc của một vòng mới, không phải chỉnh
 nhỏ. `deposit` 4,71 M là chi phí cố ý (gộp ngay cho chính người nạp); `depositBatch` chia đều
 vòng gộp đó cho nhiều note.
 

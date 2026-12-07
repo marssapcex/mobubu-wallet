@@ -105,8 +105,9 @@ PROVER_BROWSER=1 CHROMIUM_LIBS=<dir chứa libnss3.so> npm run test:prover:brows
   `UnknownRoot`. Runtime pool sau khi bỏ liên mạng và gộp cây theo lô còn **16.248 B**, cách trần EIP-170
   (24.576 B) **8.328 B** — có chỗ cho tính năng mới, nhưng vẫn phải đo lại trước mỗi commit.
 - zk-STARK: verifier + chương trình + vector đã ghim và kiểm bằng hash; prover phải tự build.
-- Gas đã tối ưu: rút **4.086.837 gas** với proof 95.752 B (trước đây 8.238.300), nhờ chèn lá
-  theo lô + `commitRoot()` permissionless; đánh đổi là note tiền dư chờ một lần gộp.
+- Gas đã tối ưu: rút **4.037.640–4.105.502 gas** với proof 93.096–96.488 B (trước đây
+  8.238.300), nhờ chèn lá theo lô + `commitRoot()` permissionless; đánh đổi là note tiền dư chờ
+  một lần gộp. Gas đi theo kích thước proof (~20 gas/byte), không theo hợp đồng.
 - **Chưa có**: statement riêng cho HCMTrail (batch clearing + luật 9 bps),
   `notAfter` cho proof (F-9), chạy Echidna/Medusa, test trên
   chain thật, audit độc lập. Hợp đồng chỉ chấp nhận chain ID lab `31337`; mọi chain ID công

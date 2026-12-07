@@ -55,14 +55,15 @@ hash trùng, rồi chạy `test:pool:fresh` + `test:pool:key` — cả hai xanh.
 `8478b5b077ac2174fd98b7678ddcd87efb7317e7798cd4bf9c4f991fc3e289f0`, trùng trên hai lần chạy
 độc lập; artifact `eth-pool-prover-wasm` giữ 90 ngày. Bộ Forge thì vẫn chưa chạy lại ở đâu cả.
 
-Số đo lần chạy cuối trong môi trường này: proof **95.752 B**, withdraw **4.086.837 gas**
-(job CI `prover`, sau khi gộp cây theo lô; trước đó 95.656 B / 8.238.300 gas). Coverage
+Số đo trong môi trường này (job CI `prover`, sau khi gộp cây theo lô): proof **93.096–96.488 B**,
+withdraw **4.037.640–4.105.502 gas** — gas đi theo kích thước proof khoảng 20 gas mỗi byte, nên
+đây là một khoảng chứ không phải hằng số (trước khi gộp cây: 95.656 B / 8.238.300 gas). Coverage
 **75/83 hàm · 513/586 dòng (87,5%)** là số đo *trước* khi bỏ phần liên mạng và trước khi đổi
 cây; chưa đo lại vì sandbox này không có Foundry.
 
 ## 4. Việc còn lại, theo thứ tự nên làm
 
-1. ~~Tối ưu gas~~ **đã làm**: 8,24 M → **4.086.837** bằng chèn lá theo lô + `commitRoot`;
+1. ~~Tối ưu gas~~ **đã làm**: 8,24 M → **4,04–4,11 M** bằng chèn lá theo lô + `commitRoot`;
    ghi chú và bất biến còn thiếu ở `docs/AUDIT-SOLIDITY.md` §5.7. Việc kế tiếp là viết bất
    biến Foundry cho `publishedCount ≤ leafCount` và cho liveness của lần gộp.
 3. **F-9**: cân nhắc `notAfter` trong `PoolSpend` (đổi ABI, cần epoch chuyển tiếp).

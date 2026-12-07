@@ -52,7 +52,7 @@ giao dịch bằng ECDSA trên Ethereum hôm nay. Bán được ý tưởng này
 | 2.7 | Cross-lane: khoá ở nguồn, chi ở đích, xác thực transport | **Đã xoá** cùng Arbitrum/Base (F-3 không còn) |
 | 2.8 | ~~Hạn hoàn cho khoá cross-lane~~ | không còn áp dụng |
 | 2.9 | **`notAfter` cho proof** (F-9) | ❌ (root ring đã giảm nhẹ rủi ro) |
-| 2.10 | Tối ưu gas: rút 8,24 M → **4.086.837** (chèn lá theo lô + `commitRoot`) | ✅ gần sàn calldata của proof |
+| 2.10 | Tối ưu gas: rút 8,24 M → **4,04–4,11 M** (chèn lá theo lô + `commitRoot`); phần còn lại đi theo kích thước proof (~20 gas/byte) | ✅ không còn đường cắt bằng Solidity |
 | 2.11 | Kiểm kích thước ≤ EIP-170 (hiện 16.248 / 24.576 B) | ✅ assert trong build |
 | 2.12 | Không admin / hoặc timelock + multisig, không proxy nâng cấp tuỳ tiện | ✅ không owner; phải giữ |
 | 2.13 | Cổng phát hành (`releaseAllowed`), chặn mainnet cho tới khi audit | ✅ |

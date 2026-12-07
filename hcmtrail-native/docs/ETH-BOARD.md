@@ -123,7 +123,7 @@ giấu: không có cách nào để một relayer tự nghĩ ra `terms` từ log
 | `reserve` (1 lá hoàn, chèn theo lô) | 807.883 | lá chờ lần `commitRoot` kế tiếp |
 | `refundPart` (1 lá, chèn theo lô) | 96.564 | như trên |
 | `commitRoot` (2 lá đang chờ) | 4.347.941 | 32 hash **một lần cho mọi lá** |
-| `withdraw` với proof thật | **4.086.837** | proof 95.752 B; trước khi gộp cây là 8.238.300 |
+| `withdraw` với proof thật | **4.037.640–4.105.502** | ba lần chạy CI, proof 93.096–96.488 B; trước khi gộp cây là 8.238.300 |
 | `executeBatch` 3 ghế | 190.875 | rẻ: chỉ chuyển ETH + kế toán |
 | `executeBatch` 30 ghế | 1.262.981 | ~42k/ghế |
 | Join trùng địa chỉ nhận (bị từ chối sớm) | **61.350** | trước đây ~5.000.000 vì đã hash cây xong mới revert |
