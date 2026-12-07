@@ -464,7 +464,7 @@ code chết cần xoá.
 | Hạng mục | Số đo | Ghi chú |
 |---|---|---|
 | `withdraw` trước khi gộp cây | 8.238.300 gas (proof 95.656 B) | lịch sử, trước `d72b33a` |
-| `withdraw` sau khi gộp cây | **4.037.640 / 4.065.770 / 4.086.837 / 4.105.502** gas | bốn lần chạy CI thật, proof 93.096–96.488 B |
+| `withdraw` sau khi gộp cây | **4.037.640 / 4.065.770 / 4.086.837 / 4.105.502 / 4.107.790** gas | năm lần chạy CI thật, proof 93.096–96.488 B |
 | Pool tự thân (proof giả cùng khối lượng cây) | 466.694 gas | 11,5 % tổng; phần còn lại là verifier |
 | Calldata proof | 93–96 KB × 16 gas ≈ 1,49–1,54 M | 36–38 % tổng, không cắt được bằng Solidity |
 | Sàn EIP-7623 | 3,73–3,88 M (21.000 + 10 × token) | thấp hơn chi phí chuẩn, nên chi phí chuẩn đang ràng buộc |

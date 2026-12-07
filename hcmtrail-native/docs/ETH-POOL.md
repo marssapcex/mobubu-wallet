@@ -72,6 +72,7 @@ proof định dạng 7 đã là 95,7 KB. Vì vậy:
 | `withdraw` với proof thật (95.752 B) | **4.086.837** (trước khi gộp cây: 8.238.300) |
 | `withdraw` lần đo thứ hai (96.488 B) | **4.105.502** — kích thước proof đổi theo witness |
 | `withdraw` lần đo thứ ba (93.096 B) | **4.037.640** — nhỏ hơn thì rẻ hơn, ~20 gas mỗi byte proof |
+| `withdraw` lần đo thứ tư (95.912 B) | **4.107.790** — cùng mã nguồn, witness khác |
 | `withdraw` phần hợp đồng, verifier giả | 466.694 |
 | `commitRoot`, 2 lá đang chờ | 4.345.855 |
 | `commitRoot`, không có gì chờ | 38.582 |

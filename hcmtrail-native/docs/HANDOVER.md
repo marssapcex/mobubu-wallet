@@ -56,7 +56,7 @@ hash trùng, rồi chạy `test:pool:fresh` + `test:pool:key` — cả hai xanh.
 độc lập; artifact `eth-pool-prover-wasm` giữ 90 ngày. Bộ Forge thì vẫn chưa chạy lại ở đâu cả.
 
 Số đo trong môi trường này (job CI `prover`, sau khi gộp cây theo lô): proof **93.096–96.488 B**,
-withdraw **4.037.640–4.105.502 gas** — gas đi theo kích thước proof khoảng 20 gas mỗi byte, nên
+withdraw **4.037.640–4.107.790 gas** — gas đi theo kích thước proof khoảng 20 gas mỗi byte, nên
 đây là một khoảng chứ không phải hằng số (trước khi gộp cây: 95.656 B / 8.238.300 gas). Coverage
 **75/83 hàm · 513/586 dòng (87,5%)** là số đo *trước* khi bỏ phần liên mạng và trước khi đổi
 cây; chưa đo lại vì sandbox này không có Foundry.
