@@ -22,7 +22,7 @@ bảng thì đổi version trong `PROTOCOL_LABEL`.
 | Hash dùng chung | SHA-384 hoặc SHA-512 | **BLAKE2b-512** (lý do ở §3) | ✅ primitive xong |
 | Mã hoá đối xứng | AES-256-GCM | AES-256-GCM cho note at-rest | mốc 4 |
 | Sinh số ngẫu nhiên | CSPRNG theo SP 800-90A | CSPRNG của nền tảng, không `Math.random` | mốc 4 |
-| Hệ chứng minh zk | **CNSA 2.0 không có mục nào** | FRI/DEEP-FRI transparent trên Fp8 | mốc 2–3 |
+| Hệ chứng minh zk | **CNSA 2.0 không có mục nào** | FRI transparent trên Fp8, cam kết BLAKE2b-512 | ✅ FRI chạy được (mốc 2), AIR còn ở mốc 3 |
 
 Điểm phải nói rõ: FAQ của NSA liệt kê *distributed ledgers, PIR, PSI, IBE, ABE, HE, group
 signature, ring signature, threshold signature* là **chưa có giải pháp được duyệt**. Nghĩa là
@@ -68,18 +68,40 @@ tuyên bố bảo mật.
 | Số truy vấn | **86** | 86 × 3 = 258 bit cổ điển ⇒ 129 bit lượng tử |
 | Hash | BLAKE2b-512, domain tag 1 byte | leaf 0x00, node 0x01, empty 0x02, transcript 0x10 |
 | Độ sâu cây | 32 | 2^32 note, khớp cây Solidity hiện tại |
-| Kích thước proof | ước ~420 KB (≈ 4,5 × 94 KB hiện tại) | phải đo, không suy ra |
-| Gas ước tính | ~7–8 M | chủ yếu là calldata: 21.000 + 16 × byte |
+| Kích thước proof | **đo được, xem §5b** | ước lượng cũ 420 KB đã bị số đo bác bỏ |
 
-Bảng này là **mục tiêu**, không phải kết quả đo. Mốc 3 phải in ra số thật.
+### 5b. Số đo FRI thật (mốc 2)
+
+`cargo run --release --bin kat` in ra bảng này; đơn vị byte, digest 64 byte, 86 truy vấn:
+
+| n | degree | vòng | proof | dedupe (cận trên) |
+|---|---|---|---|---|
+| 512 | 64 | 6 | 496.560 | — |
+| 4.096 | 512 | 9 | 893.064 | — |
+| 16.384 | 2.048 | 11 | 1.212.440 | 402.008 |
+| **65.536** | 8.192 | 13 | **1.575.848** | **600.424** |
+| 262.144 | 32.768 | 15 | 1.983.288 | 860.280 |
+
+Ước lượng "~420 KB, ~7–8 M gas" ở bảng trên là **sai** và giờ đã có số thay thế:
+
+- 1,58 MB ở trace 2^16; dedupe opening (mỗi node một lần) còn 600 KB, tức 38% — không đủ.
+- Neo gas duy nhất ta có là verifier vendored: 94 KB ⇒ 4,0–4,1 M gas, khoảng 43 gas/byte
+  (chủ yếu calldata). Tuyến tính: 1,58 MB ⇒ **~68 M gas**, 600 KB ⇒ **~26 M gas**. Cả hai
+  vượt xa ngân sách 4 M của thiết kế hiện tại và cả block limit 30 M.
+- Vì vậy **mốc 4 (verify on-chain L1) không thể bắt đầu** trước khi chọn một trong ba:
+  (a) dedupe + digest 32 byte ⇒ ~300 KB (~13 M gas) và ghi rõ trần va chạm lượng tử 128 bit;
+  (b) verify off-chain/L2, chỉ checkpoint root lên L1; (c) đệ quy FRI trong một STARK khác.
+
+Con số này là kết quả audit, không phải thất bại cần che: một hệ chứng minh không lắp được vào
+ngân sách gas thì phải biết trước khi viết verifier Solidity, không phải sau.
 
 ## 6. Lộ trình (dài hạn, mỗi mốc có tiêu chí nghiệm thu)
 
 | Mốc | Nội dung | Nghiệm thu |
 |---|---|---|
 | **1** | Primitive: BLAKE2b-512, Goldilocks + Fp2, Merkle 32, transcript | ✅ `cargo test` 22/22, KAT RFC 7693 khớp |
-| 2 | Fp4/Fp8, Poseidon-Fp8 cho cam kết trong mạch, AIR cho quan hệ rút note | prove/verify vòng nhỏ (depth 4) chạy được |
-| 3 | FRI prover 86 truy vấn, transcript đầy đủ | in ra kích thước proof + thời gian; so với ước lượng §5 |
+| **2** | Fp4/Fp8; FRI 86 truy vấn với cam kết BLAKE2b-512, tầng cuối hằng số, transcript đầy đủ; **bỏ Poseidon khỏi đường tới hạn** | ✅ `cargo test` 55/55; honest proof verify ở n=64 và n=512; degree 20, lá/sibling/index bị sửa, 0 truy vấn, replay shape đều bị từ chối; wasm32 build |
+| 3 | AIR cho quan hệ rút note (BLAKE2b trong mạch), dedupe opening, quyết định L1 vs L2 | proof cho một lần rút thật; kích thước sau dedupe; quyết định được ghi vào §5b |
 | 4 | Verifier Solidity `Fp8Fri.sol` + `NativeStark256.sol` + note client (AES-256-GCM) | proof thật verify on-chain trên devnet |
 | 5 | ML-KEM-1024, ML-DSA-87, LMS cho manifest; bỏ mọi đường cong khỏi luồng mới | KAT cho từng thuật toán, không còn ECDSA/X25519 trong code mới |
 | 6 | Đo gas, ghim toàn bộ hash, viết báo cáo soundness | số đo trên CI, không phải ước lượng |
@@ -88,4 +110,6 @@ Bảng này là **mục tiêu**, không phải kết quả đo. Mốc 3 phải i
 
 - Không được nói "an toàn hậu lượng tử" khi chưa có mốc 3 + audit độc lập.
 - Không được nói "CNSA 2.0 compliant" cho proof system — CNSA không phủ zk proof.
-- Không được dùng số ước lượng ở §5 như số đo.
+- Không được dùng số ước lượng ở §5 như số đo — §5b là chỗ duy nhất có số đo.
+- Không được nói "verify on-chain được" khi chưa có verifier và chưa có số gas; hiện tại chính
+  số đo kích thước cho thấy profile 512-bit/86 truy vấn không lắp vào ngân sách L1 (§5b).
