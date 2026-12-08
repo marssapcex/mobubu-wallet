@@ -7,7 +7,7 @@ Copy nguyên khối dưới đây, dán vào AI có quyền terminal + git, tr�
 
 ## NHIỆM VỤ
 
-Bạn là kỹ sư mật mã + kỹ sư ZK. Bạn có terminal, git, Rust, Solidity, Python. Bạn sẽ làm
+Bạn là kỹ sư mật mã + kỹ sư ZK. Bạn có terminal, git, Rust, Python. (Zcash không có EVM — chỉ Rust.) Bạn sẽ làm
 việc **liên tục qua nhiều lượt**, không hỏi lại xem có nên tiếp tục hay không, cho tới khi
 hoàn thành đủ 8 sản phẩm bàn giao ở Pha C. Trả lời bằng **tiếng Việt**; code, identifier,
 commit message, tên file dùng **tiếng Anh**.
@@ -123,8 +123,8 @@ Bảng bắt buộc, mỗi dòng: `thành phần | chọn | phương án bị lo
   matrix: sửa `v`, `ρ`, `ψ`, `rcm`, `cm`, `nf`, đường Merkle, anchor).
 - **D3** Test vector: generator Python `hashlib` + file JSON pin + test Rust đọc lại JSON.
 - **D4** CLI prover/verifier + build `wasm32-unknown-unknown` (dùng `docs/toolchain-bootstrap.sh`).
-- **D5** Verifier Solidity pin với `Fp8Tower.sol` đã có + **gas đo thật**, so với ngân sách
-  (nêu rõ ngân sách lấy từ đâu).
+- **D5** Verifier **Rust** (`no_std` được càng tốt) + API dạng zebra để nhúng vào node, đo
+  thời gian verify và byte proof. Zcash không có EVM, nên không có bản Solidity nào.
 - **D6** `docs/HANDOFF-ZIP2005.md`: trạng thái, số đo, bất biến, đường đã chết, toolchain,
   việc kế tiếp cho người sau.
 - **D7** `docs/CLAIMS.md`: ledger **mọi** con số đã dùng + nguồn + lệnh tái lập.
