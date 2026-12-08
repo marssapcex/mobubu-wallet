@@ -1,0 +1,22 @@
+{
+  "name": "hcmtrail-eth-pool-lab",
+  "version": "0.1.0",
+  "description": "Solidity contracts: ETH note pool, note tree, STARK verifier adapter, fee staking",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "node scripts/build-vault.mjs --pool-legacy-devnet",
+    "compile": "node scripts/build-vault.mjs --pool-legacy-devnet"
+  },
+  "devDependencies": {
+    "ethers": "6.17.0",
+    "solc": "0.8.24"
+  },
+  "overrides": {
+    "tmp": "0.2.7",
+    "ws": "^8.23.1"
+  }
+}
