@@ -452,4 +452,49 @@ mod tests {
         assert_eq!(y.mul(y), Fp4::from_fp2(Fp4::nonresidue()));
         assert_eq!(Fp4::nonresidue(), Fp2::new(FP4_NONRESIDUE_RE, FP4_NONRESIDUE_IM));
     }
+
+    #[test]
+    fn pinned_limbs_match_solidity_and_python() {
+        // One operand pair, three independent implementations pinned to the same bytes:
+        // this test (Rust), audit/solidity/Fp8Tower.t.sol (Solidity), and a straight Python
+        // implementation of the tower. A drift in any one of them shows up as a limb mismatch
+        // instead of as a proof that will not verify a year from now.
+        let a = Fp8 {
+            c0: Fp4 { c0: Fp2::new(1, 2), c1: Fp2::new(3, 4) },
+            c1: Fp4 { c0: Fp2::new(5, 6), c1: Fp2::new(7, 8) },
+        };
+        let b = Fp8 {
+            c0: Fp4 { c0: Fp2::new(9, 10), c1: Fp2::new(11, 12) },
+            c1: Fp4 { c0: Fp2::new(13, 14), c1: Fp2::new(15, 16) },
+        };
+        let flat = |v: Fp8| {
+            [
+                v.c0.c0.re.0,
+                v.c0.c0.im.0,
+                v.c0.c1.re.0,
+                v.c0.c1.im.0,
+                v.c1.c0.re.0,
+                v.c1.c0.im.0,
+                v.c1.c1.re.0,
+                v.c1.c1.im.0,
+            ]
+        };
+        assert_eq!(
+            flat(a.mul(b)),
+            [13623, 6905, 8013, 3715, 9038, 4430, 1852, 408]
+        );
+        assert_eq!(
+            flat(a.inverse()),
+            [
+                6920800431979381708,
+                2079679002440947310,
+                5957657857611345474,
+                6816316875632174043,
+                12789732289881065422,
+                2622266747782268377,
+                1553558512487572081,
+                1029650338963588657,
+            ]
+        );
+    }
 }

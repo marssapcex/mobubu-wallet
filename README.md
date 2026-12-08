@@ -13,12 +13,13 @@ circuit/                 zk-STARK hậu lượng tử (Rust, không dependency) 
 contracts/ethereum/      EthPoolState · EthShieldedPool · EthFeeStaking · HcmtToken
 contracts/vault/         NativeNoteTree · NativeNoteDeposits · NativeStark
 contracts/vendor/nonos/  verifier DEEP-FRI (MIT upstream, đã ghim) + chunk0..2.hex + spec/not-before
-contracts/research/stark256/  FRI 256-bit nghiên cứu (không dùng cho tiền thật)
+contracts/research/stark256/  FRI 256-bit nghiên cứu + Fp8Tower.sol (bản Solidity của tháp Fp8)
 audit/solidity/          11 file test Forge
 test/fixtures/           3 fixture Solidity
 pool/release-policy.mjs  17 dòng: chặn mọi build không phải lab
 scripts/                 build-vault.mjs · compile.mjs
 docs/PQ-PROFILE.md       CNSA 2.0: chọn gì, loại gì, tham số, lộ trình 6 mốc
+docs/HANDOFF.md          bàn giao: đã có gì, thiếu gì, tối ưu gì, cách cài lại công cụ
 foundry.toml · package.json · LICENSES.md · SECURITY.md
 ```
 
@@ -42,7 +43,7 @@ Rust (1.88.0, đúng bản đã build proof cũ; toolchain lấy từ npm, xem `
 ```bash
 export PATH=$HOME/.local/rust188/sysroot/bin:$PATH
 cd circuit
-cargo test --offline                      # 72 test
+cargo test --offline                      # 73 test
 cargo run --offline --release --bin kat   # KAT + bảng soundness + số đo FRI
 ```
 

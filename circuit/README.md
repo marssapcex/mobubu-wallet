@@ -10,7 +10,7 @@ là hệ chứng minh không ai audit được. Mọi primitive viết từ đ�
 # rustc 1.88.0 (6b00bc388 2025-06-23) + std wasm32-unknown-unknown
 export PATH=$HOME/.local/rust188/sysroot/bin:$PATH
 
-cargo test --offline          # 72 test
+cargo test --offline          # 73 test
 cargo run --offline --release --bin kat     # KAT + bảng soundness + số đo FRI
 cargo build --offline --release --target wasm32-unknown-unknown --lib   # cho prover trên browser
 ```
@@ -161,6 +161,12 @@ dưới ngưỡng. Bản nháp đầu không có kiểm tra này, nên một pro
 | State băm không được xoá | nullifier/secret còn trên stack sau khi drop | `Drop` wipe `h`/`buf`/counter (volatile write + fence), `compress` wipe `m`/`v` |
 | Comment sai thuật ngữ | "no Merkle–Damgård", "no structure with SHA-2" | sửa: HAIFA (counter + cờ `last`), IV trùng IV SHA-512, BLAKE3 cùng họ thiết kế và *đang* nằm trong HashSmash |
 | `MIN_QUERIES`/`BLOWUP_LOG2` là hằng số toàn cục | không thể đo tổ hợp tham số, không thể chứng minh "blowup to ⇒ proof nhỏ" | `Params` đi cùng proof, ghim vào `fri/shape`, `verify` kiểm khoảng hợp lệ |
+
+## Đối chiếu với Solidity
+
+`contracts/research/stark256/Fp8Tower.sol` là bản Solidity của đúng tháp này, và
+`audit/solidity/Fp8Tower.t.sol` ghim **cùng limb** với `fp8::tests::pinned_limbs_match_solidity_and_python`
+(Rust) cùng một implementation Python độc lập. Ba bên lệch một limb là test đỏ.
 
 ## Việc tiếp theo
 
