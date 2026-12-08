@@ -68,6 +68,11 @@ pub enum RecoverError {
     AnchorMismatch,
     /// The path does not have exactly `DEPTH` siblings.
     PathLength,
+    /// The leaf index does not fit in the tree: `index >= 2^DEPTH`.
+    ///
+    /// Found by `a_single_flipped_bit_never_verifies`: bits 32..63 of the `u64` index are read
+    /// by nothing, so without this check the wire format had 2^32 encodings for one statement.
+    IndexOutOfRange,
     /// The caller asked for a step that needs Pallas group arithmetic.
     PallasRequired(PallasStep),
 }
@@ -135,6 +140,9 @@ impl Verified {
 pub fn check(pi: &PublicInputs, w: &Witness) -> Result<Verified, RecoverError> {
     if w.path.len() != merkle::DEPTH {
         return Err(RecoverError::PathLength);
+    }
+    if u64::try_from(w.index).map_or(true, |index| index >= 1 << merkle::DEPTH) {
+        return Err(RecoverError::IndexOutOfRange);
     }
 
     let rcm = derive_rcm(&w.rseed, &w.g_d, &w.pk_d, w.v, &w.rho, &w.psi);
@@ -272,6 +280,10 @@ mod tests {
         w.path.pop();
         assert_eq!(check(&pi, &w).unwrap_err(), RecoverError::PathLength);
 
+        let mut w = base.clone();
+        w.index = 1 << 32;
+        assert_eq!(check(&pi, &w).unwrap_err(), RecoverError::IndexOutOfRange);
+
         // Direction bits are checked before the root, so a wrong index is reported as such.
         let mut w = base.clone();
         w.index = 2;
@@ -295,6 +307,76 @@ mod tests {
         other.rk = [0x00; 32];
         other.nf = [0xff; 32];
         assert!(check(&other, &note).is_ok());
+    }
+
+    /// Deterministic mutation sweep: every single-byte change to the canonical witness
+    /// encoding must be rejected, and for the right reason.
+    ///
+    /// This is the test that has to exist before any of this is worth showing to anyone. The
+    /// tamper matrix above checks eleven hand-picked mutations; an adversary does not pick
+    /// the mutations we thought of. A xorshift64* generator walks the whole 2354-byte
+    /// encoding, flipping one bit at each of 4096 pseudo-random offsets, and the sweep
+    /// records *which* error came back so that "rejected" cannot hide a decoder panic or a
+    /// mutation that was silently outside the statement.
+    #[test]
+    fn a_single_flipped_bit_never_verifies() {
+        use crate::encoding::{decode_witness, encode_witness};
+
+        let (tree, pi) = tree_and_inputs();
+        let path = tree.path(1).expect("leaf exists");
+        let base = synthetic_note(2, Some((path, 1)));
+        let encoded = encode_witness(&base);
+        assert!(check(&pi, &base).is_ok(), "the unmutated witness must pass");
+
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+
+        let mut accepted = 0usize;
+        let mut rcm = 0usize;
+        let mut direction = 0usize;
+        let mut anchor = 0usize;
+        let mut decode_rejected = 0usize;
+        let mut out_of_range = 0usize;
+        for _ in 0..4096 {
+            let offset = (next() as usize) % encoded.len();
+            let bit = (next() % 8) as u8;
+            let mut mutated = encoded.clone();
+            mutated[offset] ^= 1 << bit;
+
+            let Ok(witness) = decode_witness(&mutated) else {
+                decode_rejected += 1;
+                continue;
+            };
+            match check(&pi, &witness) {
+                Ok(_) => accepted += 1,
+                Err(RecoverError::RcmMismatch) => rcm += 1,
+                Err(RecoverError::PathBitMismatch) => direction += 1,
+                Err(RecoverError::AnchorMismatch) => anchor += 1,
+                Err(RecoverError::IndexOutOfRange) => out_of_range += 1,
+                Err(other) => panic!("unexpected error {other:?} at offset {offset}"),
+            }
+        }
+        assert_eq!(accepted, 0, "a one-bit change to the witness verified");
+        assert_eq!(
+            rcm + direction + anchor + out_of_range + decode_rejected,
+            4096,
+            "every flip must land in exactly one bucket"
+        );
+        // The three layers the encoding has to protect must each be exercised, or the sweep
+        // is only testing the field the offsets happen to hit.
+        for (name, count) in [("rcm", rcm), ("direction", direction), ("anchor", anchor)] {
+            assert!(count > 0, "{name} mutations were never produced: {count}");
+        }
+        println!(
+            "mutation sweep: 4096 flips, 0 accepted \
+             (rcm {rcm}, direction {direction}, anchor {anchor}, \
+             out-of-range {out_of_range}, decode-rejected {decode_rejected})"
+        );
     }
 
     #[test]

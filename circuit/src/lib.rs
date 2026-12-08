@@ -1,6 +1,6 @@
 //! hcmtrail post-quantum proof system — foundations.
 //!
-//! Design constraints that are not negotiable, from the CNSA 2.0 analysis:
+//! Design constraints that are not negotiable:
 //!   * no elliptic curves, no pairings: P-256/X25519/Ed25519/BN254/BLS12-381 are all
 //!     either deprecated, under active suspicion of classical attack, or outright
 //!     broken by Shor;
@@ -10,10 +10,16 @@
 //!   * the proof field must be ≥256 bits for a 128-bit *quantum* claim, because Grover
 //!     halves the field-size cap; that rules out Goldilocks alone and rules in Fp4/Fp8.
 //!
-//! What ships today, each with known-answer tests: BLAKE2b-512, Goldilocks + Fp2, the
-//! extension tower up to Fp8, a depth-32 Merkle tree, a Fiat–Shamir transcript, and a working
-//! FRI prover/verifier over Fp8 committed with BLAKE2b-512. What does not ship yet: the AIR for
-//! the note-withdraw relation, the Solidity verifier, and anything that touches keys.
+//! Two layers live here. The generic one is the STARK stack: BLAKE2b-512, Goldilocks + Fp2,
+//! the extension tower up to Fp8, a depth-32 Merkle tree, a Fiat–Shamir transcript, and a working
+//! FRI prover/verifier over Fp8 committed with BLAKE2b-512. The ZIP 2005 one is the hash-only
+//! half of Ironwood quantum recovery: [`zip2005`] derives `rcm` exactly as the ZIP specifies,
+//! [`recover`] checks the recovery statement as far as hashes alone can, [`encoding`] fixes the
+//! wire format, and [`vectors`] cross-checks the whole thing against an independent Python
+//! implementation.
+//!
+//! What does not ship yet: the AIR for the note-withdraw *or* the recovery relation, the
+//! Solidity verifier, and every step that needs Pallas — `NoteCommit`, `nf`, `ivk`, `SoK^qsk`.
 //!
 //! Measured, not assumed: `cargo run --release --bin kat` prints the real size of a FRI proof
 //! at several domain sizes. At a 2^16 trace it is 1.58 MB (600 KB if openings are deduplicated),
@@ -22,12 +28,15 @@
 
 pub mod batch;
 pub mod blake2b512;
+pub mod encoding;
 pub mod field;
 pub mod fp8;
 pub mod fri;
 pub mod merkle;
+pub mod minijson;
 pub mod recover;
 pub mod transcript;
+pub mod vectors;
 pub mod zip2005;
 
 pub use blake2b512::{blake2b512, hash_tagged};
@@ -35,6 +44,9 @@ pub use field::{Fp, Fp2, P};
 pub use fp8::{Fp4, Fp8};
 pub use fri::{FriError, Params, Proof, ProverData, ROOT_OF_UNITY_2_32};
 pub use merkle::{verify as merkle_verify, Digest, MerkleTree, DEPTH};
+pub use encoding::{
+    decode_witness, encode_public_inputs, encode_witness, statement_digest, witness_commitment,
+};
 pub use recover::{Assumption, PallasStep, PublicInputs, RecoverError, Verified, Witness};
 pub use transcript::Transcript;
 pub use zip2005::{derive_rcm, pre_rcm, recovery_leaf_data, to_scalar_orchard};

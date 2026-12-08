@@ -10,8 +10,11 @@ Two personalizations are involved, and confusing them is the classic bug:
   * ZIP 2005 note derivation uses Zcash's own `Zcash_ExpandSeed` (16 bytes).
   * This repo's tree uses `hcmtrail-pq-v02` || tag (15 + 1 bytes).
 """
+import argparse
 import hashlib
 import json
+import pathlib
+import sys
 
 PERSONAL_THIS_REPO = b"hcmtrail-pq-v02"
 PERSONAL_ZCASH = b"Zcash_ExpandSeed"
@@ -114,7 +117,7 @@ def note(seed: int, v: int) -> dict:
     }
 
 
-def main() -> None:
+def build() -> dict:
     notes = [note(seed, 1000 + seed) for seed in (1, 2, 3)]
     tree = Tree()
     for n in notes:
@@ -151,7 +154,41 @@ def main() -> None:
                            1000, bytes([0x33]) * 32, bytes([0x44]) * 32))),
         },
     }
-    print(json.dumps(out, indent=2))
+    return out
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--out",
+        type=pathlib.Path,
+        help="write the vectors here (JSON, trailing newline). Without it, print to stdout.",
+    )
+    parser.add_argument(
+        "--check",
+        type=pathlib.Path,
+        help="regenerate and compare against an existing file; exit 1 on drift.",
+    )
+    args = parser.parse_args()
+
+    text = json.dumps(build(), indent=2) + "\n"
+
+    if args.check is not None:
+        current = args.check.read_text()
+        if current != text:
+            print(f"DRIFT: {args.check} does not match the generator", file=sys.stderr)
+            print("re-run with --out to regenerate, then re-run the Rust tests", file=sys.stderr)
+            sys.exit(1)
+        print(f"ok: {args.check} is byte-identical to the generator output ({len(text)} bytes)")
+        return
+
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(text)
+        print(f"wrote {args.out} ({len(text)} bytes)")
+        return
+
+    sys.stdout.write(text)
 
 
 if __name__ == "__main__":

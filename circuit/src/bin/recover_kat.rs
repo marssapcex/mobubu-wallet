@@ -10,6 +10,10 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use hcmtrail_circuit::blake2b512::hash_tagged;
+use hcmtrail_circuit::encoding::{
+    decode_witness, encode_public_inputs, encode_witness, statement_digest, witness_commitment,
+    WITNESS_LEN,
+};
 use hcmtrail_circuit::merkle::MerkleTree;
 use hcmtrail_circuit::recover::{check, PublicInputs, Witness};
 use hcmtrail_circuit::zip2005::{derive_rcm, recovery_leaf_data, to_scalar_orchard, PRE_RCM_LEN};
@@ -42,6 +46,7 @@ fn main() {
     }
     let anchor = tree.root();
     println!("pre_rcm_len      = {PRE_RCM_LEN}");
+    println!("witness_len      = {WITNESS_LEN} ({} header + {} x 65 path)", 274, DEPTH);
     println!("root             = {}", hex(&anchor));
     println!("path_bytes       = {} ({} siblings x 64 + {} direction bits)", DEPTH * 64 + DEPTH / 8, DEPTH, DEPTH);
 
@@ -57,9 +62,22 @@ fn main() {
         );
     }
 
+    let note = synthetic(2, tree.path(1).expect("leaf"), 1);
+    let statement = statement_digest(&pi);
+    let commitment = witness_commitment(&note);
+    let encoded = encode_witness(&note);
+    println!("statement_digest = {}", hex(&statement));
+    println!("witness_commit   = {}", hex(&commitment));
+    println!("witness_hex_head = {}…", &hex(&encoded)[..32]);
+    println!(
+        "public_inputs    = {} bytes, witness = {} bytes, statement id = {} bytes",
+        encode_public_inputs(&pi).len(),
+        encoded.len(),
+        statement.len()
+    );
+
     // --- cost ----------------------------------------------------------------------
     let rounds = 1000u32;
-    let note = synthetic(2, tree.path(1).expect("leaf"), 1);
 
     let t = Instant::now();
     for _ in 0..rounds {
@@ -79,7 +97,36 @@ fn main() {
     }
     let check_us = t.elapsed().as_secs_f64() * 1e6 / f64::from(rounds);
 
+    let t = Instant::now();
+    for _ in 0..rounds {
+        black_box(statement_digest(black_box(&pi)));
+    }
+    let statement_us = t.elapsed().as_secs_f64() * 1e6 / f64::from(rounds);
+
+    let t = Instant::now();
+    for _ in 0..rounds {
+        black_box(encode_witness(black_box(&note)));
+    }
+    let encode_us = t.elapsed().as_secs_f64() * 1e6 / f64::from(rounds);
+
+    let t = Instant::now();
+    for _ in 0..rounds {
+        black_box(decode_witness(black_box(&encoded)).expect("round trip"));
+    }
+    let decode_us = t.elapsed().as_secs_f64() * 1e6 / f64::from(rounds);
+
+    let t = Instant::now();
+    for _ in 0..rounds {
+        black_box(witness_commitment(black_box(&note)));
+    }
+    let commit_us = t.elapsed().as_secs_f64() * 1e6 / f64::from(rounds);
+
     println!("derive_rcm      = {rcm_us:.2} us/op");
+    println!("to_scalar       = {scalar_us:.2} us/op");
+    println!("statement_digest= {statement_us:.2} us/op");
+    println!("encode_witness  = {encode_us:.2} us/op  ({WITNESS_LEN} bytes)");
+    println!("decode_witness  = {decode_us:.2} us/op  ({WITNESS_LEN} bytes)");
+    println!("witness_commit  = {commit_us:.2} us/op");
     println!("to_scalar       = {scalar_us:.2} us/op");
     println!("check (layer H) = {check_us:.2} us/op  ({rounds} rounds)");
     println!("machine         = {} {}", std::env::consts::OS, std::env::consts::ARCH);
