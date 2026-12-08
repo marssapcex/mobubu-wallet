@@ -34,11 +34,15 @@ chọn kỹ thuật của dự án, phải tự phân tích soundness và phải
 
 - Đầu ra 512 bit ⇒ kháng va chạm 2^256: đúng trần của mọi hash tiêu chuẩn, không có hash nào
   vượt (Skein-1024 có 1024 bit nhưng không chuẩn hoá, ít phân tích, ít triển khai).
-- Không nối theo Merkle–Damgård ⇒ không length-extension như SHA-512.
+- Không bị length-extension, nhưng **không phải vì "không nối theo Merkle–Damgård"**: BLAKE2 vẫn
+  lặp hàm nén trên chaining value; khác biệt là bộ đếm byte 128-bit và cờ khối cuối (kiểu HAIFA).
+  Chính cờ `last` làm length-extension không áp dụng được.
 - Grover chỉ cho √: preimage lượng tử vẫn 256 bit; tìm va chạm lượng tử (BHT) ~2^170 cho digest
   512 bit, cao hơn mục tiêu 128 bit.
-- Không nằm trong danh sách HashSmash, và không cùng họ cấu trúc với SHA-2/SHA-3 nên một cú
-  phá ở họ kia không lan sang.
+- Không nằm trong danh sách HashSmash. Nhưng đừng nói "không cùng họ cấu trúc với SHA-2": **IV
+  của BLAKE2b chính là IV của SHA-512**, chỉ hàm nén khác (ARX kiểu ChaCha). Và BLAKE3 — cùng gốc
+  thiết kế với BLAKE2 — lại *nằm* trong danh sách đó. Điều đúng: chưa có tấn công nào trên hàm
+  nén đầy đủ của BLAKE2b, và không tấn công SHA-2 nào chuyển sang được.
 - SHA3-512/Keccak-512 ngang số bit; chọn BLAKE2b vì tốc độ và vì transcript của ta chạy hàng
   trăm nghìn lần trong prover.
 
@@ -68,7 +72,7 @@ tuyên bố bảo mật.
 | Blowup (rate) | **2^5 (1/32)** | 5 bit mỗi truy vấn; đổi từ 1/8 sau khi đo §5b |
 | Số truy vấn | **48** | 48 × 5 = 240 |
 | Grinding (PoW) | **18 bit** | 240 + 18 = 258 bit cổ điển ⇒ 129 bit lượng tử |
-| Hash | BLAKE2b-512, domain tag 1 byte | leaf 0x00, node 0x01, empty 0x02, transcript 0x10 |
+| Hash | BLAKE2b-512, tách miền bằng **`personal` 16 byte** = `hcmtrail-pq-v02` + tag | leaf 0x00, node 0x01, empty 0x02, transcript 0x10, digest 0x11, FRI leaf 0x20, FRI node 0x21, grind 0x22 |
 | Độ sâu cây | 32 | 2^32 note, khớp cây Solidity hiện tại |
 | Kích thước proof | **đo được, xem §5b** | ước lượng cũ 420 KB đã bị số đo bác bỏ |
 
@@ -112,8 +116,8 @@ ngân sách gas thì phải biết trước khi viết verifier Solidity, không
 
 | Mốc | Nội dung | Nghiệm thu |
 |---|---|---|
-| **1** | Primitive: BLAKE2b-512, Goldilocks + Fp2, Merkle 32, transcript | ✅ `cargo test` 22/22, KAT RFC 7693 khớp |
-| **2** | Fp4/Fp8; mở khoá Merkle gộp; FRI tham số hoá + grinding 18 bit (48 truy vấn, blowup 32) với cam kết BLAKE2b-512, tầng cuối hằng số, transcript đầy đủ; **bỏ Poseidon khỏi đường tới hạn** | ✅ `cargo test` 68/68; honest proof verify ở n=64 và n=512; degree 20, lá/sibling/index bị sửa, 0 truy vấn, replay shape đều bị từ chối; wasm32 build |
+| **1** | Primitive: BLAKE2b-512, Goldilocks + Fp2, Merkle 32, transcript | ✅ KAT RFC 7693 + 5 vector personalization đối chiếu `hashlib`, state wipe khi drop |
+| **2** | Fp4/Fp8; mở khoá Merkle gộp; FRI tham số hoá + grinding 18 bit (48 truy vấn, blowup 32) với cam kết BLAKE2b-512, tầng cuối hằng số, transcript đầy đủ; **bỏ Poseidon khỏi đường tới hạn** | ✅ `cargo test` 72/72; honest proof verify ở n=64 và n=512; degree 20, lá/sibling/index bị sửa, 0 truy vấn, replay shape đều bị từ chối; wasm32 build |
 | 3 | AIR cho quan hệ rút note (BLAKE2b trong mạch), dedupe opening, quyết định L1 vs L2 | proof cho một lần rút thật; kích thước sau dedupe; quyết định được ghi vào §5b |
 | 4 | Verifier Solidity `Fp8Fri.sol` + `NativeStark256.sol` + note client (AES-256-GCM) | proof thật verify on-chain trên devnet |
 | 5 | ML-KEM-1024, ML-DSA-87, LMS cho manifest; bỏ mọi đường cong khỏi luồng mới | KAT cho từng thuật toán, không còn ECDSA/X25519 trong code mới |

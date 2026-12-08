@@ -10,7 +10,7 @@ là hệ chứng minh không ai audit được. Mọi primitive viết từ đ�
 # rustc 1.88.0 (6b00bc388 2025-06-23) + std wasm32-unknown-unknown
 export PATH=$HOME/.local/rust188/sysroot/bin:$PATH
 
-cargo test --offline          # 68 test
+cargo test --offline          # 72 test
 cargo run --offline --release --bin kat     # KAT + bảng soundness + số đo FRI
 cargo build --offline --release --target wasm32-unknown-unknown --lib   # cho prover trên browser
 ```
@@ -21,7 +21,7 @@ Số đo phải chạy `--release`; bản debug chậm hơn khoảng 8–10 lầ
 
 | File | Nội dung | Kiểm bằng |
 |---|---|---|
-| `src/blake2b512.rs` | BLAKE2b-512 (RFC 7693), streaming, domain tag 1 byte | KAT `"abc"`, chuỗi rỗng, biên 127/128/129 byte, streaming = one-shot |
+| `src/blake2b512.rs` | BLAKE2b-512 (RFC 7693), streaming, **tách miền bằng `personal` 16 byte** thay vì prefix, **xoá state khi drop** | KAT `"abc"`, rỗng, 127/128/129 byte (đối chiếu `hashlib`), 5 vector personalization đối chiếu `hashlib.blake2b(person=)`, 256 tag khác nhau, drop wipe | KAT `"abc"`, chuỗi rỗng, biên 127/128/129 byte, streaming = one-shot |
 | `src/field.rs` | Goldilocks p = 2^64−2^32+1, Fp2 = Fp[x]/(x²−7) | 10.000 phép nhân so với `u128 % p`; 7 là non-residue; nghịch đảo; Fp2 là trường |
 | `src/fp8.rs` | tháp Fp ⊂ Fp2 ⊂ Fp4 ⊂ Fp8 = Fp4[z]/(z²−y), U = 2+3x | U và y là non-square (kiểm bằng luỹ thừa (pᵏ−1)/2); tiên đề trường; liên hợp × norm; nghịch đảo luỹ đẳng; serialize 64 byte, từ chối limb ≥ p |
 | `src/fri.rs` | FRI trên Fp8, cam kết Merkle BLAKE2b-512, tầng cuối hằng số, **tham số hoá blowup/truy vấn/grinding + proof-of-work** | 20 test: honest verify ở n=64/512, bắt degree vượt, sửa lá / sibling / index / hằng số cuối, bỏ truy vấn, 0 truy vấn, replay shape, sai label, ω bậc 2^32 |
@@ -52,6 +52,27 @@ cơ sở, domain FRI tới 2^32 không cần mở rộng. Hằng số đã ghim:
 ROOT_OF_UNITY_2_32 = 1753635133440165772      (kiểm: w^(2^31) = −1, w^(2^32) = 1)
 ```
 
+
+## Giá trị KAT hiện tại (in bởi `kat`)
+
+```
+protocol label    : hcmtrail/pq-stark/v0.2-cnsa2
+blake2b512("abc") : ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d1
+                    7d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923
+blake2b512("")    : 786a02f742015903c6c6fd852552d272912f4740e15847618a86e217f71f5419
+                    d25e1031afee585313896444934eb04b903a685b1448b755d56f701afe9be2ce
+merkle root (4)   : b3b54218e06315b34ec1f2bf977e776e90f3e06ec432fbb03729170a9d4bf286
+                    ca5afe64641659acab9deb550243bdf569a21217950bee5b16139b699c27be31
+ROOT_OF_UNITY_2_32: 1753635133440165772
+```
+
+Hash có tag **không** phải `blake2b512(tag ‖ data)`. Tag nằm trong `personal` của parameter
+block: `personal = "hcmtrail-pq-v02" (15 byte) ‖ tag`. Vì vậy `hash_tagged(0x00, b"x")` không
+bằng `blake2b512` của *bất kỳ* chuỗi nào, kể cả `b"\x00x"` — `tagged_is_not_a_prefix` khoá đúng
+điều đó. Cách cũ (ghép byte tag vào đầu message) chỉ tách miền chừng nào không call site nào băm
+dữ liệu thô bắt đầu bằng byte trùng tag; `personal` biến nó thành *hàm khác*, không phải *input
+khác*.
+
 ## Thiết kế FRI (mốc 2)
 
 - Blowup 2³, degree cam kết d = n/8; mỗi vòng gấp `g + β·h` với
@@ -73,20 +94,20 @@ trong `src/batch.rs`:
 
 | blowup | queries | grind | bit | vòng | per-query | **batched** | prove | verify |
 |---|---|---|---|---|---|---|---|---|
-| 2^3 | 86 | 0 | 258/129 | 13 | 1.575.868 B | 503.508 B | 376 ms | 11,6 ms |
-| 2^3 | 80 | 18 | 258/129 | 13 | 1.465.996 B | 483.892 B | 431 ms | 10,5 ms |
-| 2^4 | 64 | 0 | 256/128 | 12 | 1.131.972 B | 417.556 B | 367 ms | 8,5 ms |
-| 2^4 | 60 | 18 | 258/129 | 12 | 1.061.284 B | 395.412 B | 369 ms | 7,6 ms |
-| 2^5 | 52 | 0 | 260/130 | 11 | 879.900 B | 351.028 B | 358 ms | 6,2 ms |
-| **2^5** | **48** | **18** | **258/129** | **11** | 812.284 B | **333.460 B** | 402 ms | **6,1 ms** |
-| 2^3 | 43 | 0 | 129/64 | 13 | 788.452 B | 307.708 B | 367 ms | 5,9 ms |
+| 2^3 | 86 | 0 | 258/129 | 13 | 1.575.868 B | 516.196 B | 366 ms | 8,7 ms |
+| 2^3 | 80 | 18 | 258/129 | 13 | 1.465.996 B | 478.836 B | 369 ms | 8,6 ms |
+| 2^4 | 64 | 0 | 256/128 | 12 | 1.131.972 B | 410.036 B | 354 ms | 6,3 ms |
+| 2^4 | 60 | 18 | 258/129 | 12 | 1.061.284 B | 391.140 B | 594 ms | 5,8 ms |
+| 2^5 | 52 | 0 | 260/130 | 11 | 879.900 B | 349.956 B | 355 ms | 4,8 ms |
+| **2^5** | **48** | **18** | **258/129** | **11** | 812.284 B | **333.380 B** | 384 ms | **4,6 ms** |
+| 2^3 | 43 | 0 | 129/64 | 13 | 788.452 B | 314.156 B | 360 ms | 4,4 ms |
 
-Profile cũ (2^3/86/0) ⇒ 503 KB; profile chọn (2^5/48/18) ⇒ **333 KB, nhỏ hơn 34% với cùng mức
+Profile cũ (2^3/86/0) ⇒ 516 KB; profile chọn (2^5/48/18) ⇒ **333 KB, nhỏ hơn 35% với cùng mức
 soundness**, và verify nhanh hơn vì ít hơn 2 vòng gấp. Giá phải trả nằm ở prover: LDE gấp 32 lần
 degree thay vì 8 lần.
 
-Theo domain (profile 2^5/48/18): 512 → 42.900 B · 4.096 → 127.572 B · 16.384 → 217.460 B ·
-**65.536 → 333.460 B**.
+Theo domain (profile 2^5/48/18): 512 → 42.052 B · 4.096 → 128.276 B · 16.384 → 215.460 B ·
+**65.536 → 333.380 B**.
 
 **Kết luận audit quan trọng nhất của mốc này:** ước lượng cũ "~420 KB" là **sai**; số đo ở
 trace 2^16 là 1,58 MB (per-query), 503 KB (gộp, profile cũ), **333 KB** (gộp, profile mới). Nghĩa
@@ -136,6 +157,9 @@ dưới ngưỡng. Bản nháp đầu không có kiểm tra này, nên một pro
 | `1usize << 32` trong `omega_of_order` | wasm32 không build (`arithmetic_overflow`) | so sánh trong `u64` |
 | ω dựng lại trong vòng lặp truy vấn | verify chậm, on-chain sẽ thảm hoạ | một ω mỗi vòng, tính trước |
 | `ReleaseGate::fri_bits` bỏ số hạng grinding | cổng từ chối chính profile vừa đạt chuẩn (240 < 256) | thêm tham số `grinding_bits`; test khoá cả hai chiều |
+| Tách miền bằng `tag ‖ data` | `hash_tagged(0, b"x")` **chính là** `blake2b512(b"\x00x")`; chỉ an toàn nhờ không call site nào băm dữ liệu thô | chuyển sang `personal` 16 byte, `tagged_is_not_a_prefix` khoá lại |
+| State băm không được xoá | nullifier/secret còn trên stack sau khi drop | `Drop` wipe `h`/`buf`/counter (volatile write + fence), `compress` wipe `m`/`v` |
+| Comment sai thuật ngữ | "no Merkle–Damgård", "no structure with SHA-2" | sửa: HAIFA (counter + cờ `last`), IV trùng IV SHA-512, BLAKE3 cùng họ thiết kế và *đang* nằm trong HashSmash |
 | `MIN_QUERIES`/`BLOWUP_LOG2` là hằng số toàn cục | không thể đo tổ hợp tham số, không thể chứng minh "blowup to ⇒ proof nhỏ" | `Params` đi cùng proof, ghim vào `fri/shape`, `verify` kiểm khoảng hợp lệ |
 
 ## Việc tiếp theo

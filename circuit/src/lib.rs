@@ -35,9 +35,13 @@ pub use fri::{FriError, Params, Proof, ProverData, ROOT_OF_UNITY_2_32};
 pub use merkle::{verify as merkle_verify, Digest, MerkleTree, DEPTH};
 pub use transcript::Transcript;
 
-/// Version of the protocol parameters. Any change to a primitive, a tag, a field or a
-/// parameter set must bump this string; it is hashed into every transcript label.
-pub const PROTOCOL_LABEL: &[u8] = b"hcmtrail/pq-stark/v0.1-cnsa2";
+/// Version of the protocol parameters. Any change to a primitive, a tag, a field or a parameter
+/// set must bump this string; it is hashed into every transcript label.
+///
+/// v0.2: domain separation moved from a prefixed tag byte to BLAKE2b's 16-byte `personal`
+/// parameter (`hcmtrail-pq-v02` + tag), and the state is wiped on drop. Both change every tagged
+/// digest in the system, so every pinned value and the FRI parameter profile moved with it.
+pub const PROTOCOL_LABEL: &[u8] = b"hcmtrail/pq-stark/v0.2-cnsa2";
 
 /// Release gate, mirroring `pool/release-policy.mjs` on the Solidity side.
 pub struct ReleaseGate;
