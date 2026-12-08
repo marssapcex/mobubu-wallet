@@ -1,19 +1,47 @@
-# hcmtrail · ETH Vault V3 và HCFR v2
+# hcmtrail — chỉ còn Solidity
 
-**[Toàn bộ link mã hợp đồng hiện hành](hcmtrail-native/docs/CONTRACTS.md)** — tách mã vault lab và mã FRI nghiên cứu hướng hậu lượng tử. HCFR v2 chưa chứng minh quyền chi note và không được nối vào vault.
+Repo này giờ chỉ giữ **hợp đồng Solidity** và đúng những file cần để biên dịch chúng.
+Không còn app, client, keeper, relayer, prover Rust, JS test, CI hay tài liệu dài.
 
-**ETH vào, ETH ra — trên một chain.** `EthShieldedPool` chỉ chạy trên **Ethereum L1** (lab chain `31337`): một pool, một cây note, một hợp đồng staking HCMT. Không có Arbitrum, Base, làn thứ hai, cầu hay thông điệp liên mạng; giao diện chỉ rút cùng mạng từ số dư note. Hai rollup đó buộc người dùng tin vào sequencer/bridge tập trung mà repo này không kiểm được, đồng thời nhân đôi bề mặt audit — nên toàn bộ đường liên mạng đã bị xoá.
+## Đọc gì trước
 
-**Nạp và rút cùng biểu phí 0,09% trước phí**, làm tròn xuống theo wei. [Relayer lab](hcmtrail-native/docs/ETH-RELAYER.md) cần **100 HCMT đang stake**, nhận tối đa một nửa phí rút và không quá `0,003 ETH` cho một lần chi, kể cả cả lô. Người dùng không trả thêm. Phần còn lại vào staking HCMT; thưởng ETH mỗi kỳ **30 ngày** chia theo tỷ lệ **HCMT đang stake**. [`HcmtToken`](hcmtrail-native/contracts/ethereum/HcmtToken.sol) cấp cố định **100.000 HCMT** ngay khi tạo hợp đồng, không có quyền mint thêm.
+| File | Nội dung |
+|---|---|
+| `hcmtrail-native/contracts/ethereum/EthPoolState.sol` | máy trạng thái pool: nạp, rút, bảng 3–30 ghế, `commitRoot()` |
+| `hcmtrail-native/contracts/ethereum/EthShieldedPool.sol` | bản deploy được: ghim chain 31337 + verifier |
+| `hcmtrail-native/contracts/vault/NativeNoteTree.sol` | cây note 32 tầng, chèn không gộp + gộp theo lô |
+| `hcmtrail-native/contracts/vault/NativeNoteDeposits.sol` | commitment, chia note, phí tính một lần |
+| `hcmtrail-native/contracts/vault/NativeStark.sol` | adapter verifier: offset proof, ghim codehash |
+| `hcmtrail-native/contracts/ethereum/EthFeeStaking.sol` | phí 9 bps, kỳ 30 ngày, rebate relayer |
+| `hcmtrail-native/contracts/ethereum/HcmtToken.sol` | 100.000 HCMT cấp cố định |
 
-Ngoài rút lẻ, pool có [bảng rút công khai](hcmtrail-native/docs/ETH-BOARD.md) 3–30 ghế cùng mệnh giá: người dùng chọn net và ghế, relayer tự chi khi bảng đầy. Bảng một mình sống một tuần; từ hai ghế trở lên bảng không hạn và ghế nào cũng rời được với hoàn tiền một phần.
+Phụ trợ: `contracts/vendor/nonos/**` là verifier DEEP-FRI (MIT, của upstream, đã ghim);
+`contracts/research/stark256/**` là FRI 256-bit nghiên cứu (không dùng cho tiền);
+`audit/solidity/*.sol` là bộ test Forge; `test/fixtures/*.sol` là fixture.
 
-> **Chỉ lab, không dùng tiền thật.** Một EVM local (EDR) mô phỏng toàn bộ luồng. Verifier STARK hiện tại chưa đạt điều kiện phát hành công khai (`releaseAllowed: false`).
+## Build
 
-```sh
-npm ci --ignore-scripts
-npm test                                       # 37/37, EVM thật trong EDR
-npm run pool:eth:legacy                        # preview 4184; build WASM trước để rút
+```bash
+cd hcmtrail-native
+npm install
+npm run build     # solc 0.8.24, Paris, optimizer 200
 ```
 
-[Cách rút note và chạy test proof thật](hcmtrail-native/docs/ETH-POOL.md) · [Bảng rút](hcmtrail-native/docs/ETH-BOARD.md) · [Staking](hcmtrail-native/docs/ETH-FEE-STAKING.md) · [Handover](hcmtrail-native/docs/HANDOVER.md).
+Kết quả hiện tại: **30.640 B** init+args · **16.248 B** runtime · **8.843 B** staking
+(còn 8.328 B tới trần EIP-170 24.576 B). Build chỉ sinh devnet, không deploy.
+
+## Luật không được vi phạm
+
+`hcmtrail-native/pool/release-policy.mjs` chặn mọi build không phải lab: cần
+**≥256-bit soundness cổ điển** và **bằng chứng lượng tử riêng cho mục tiêu 128-bit**.
+Chưa có profile nào đạt. **Không nhận ETH thật.**
+
+## Đã xoá, lấy lại thế nào
+
+Toàn bộ phần đã bỏ (app, `pool/`, prover Rust, JS test, docs, CI, whitepaper) vẫn nằm trong lịch sử:
+
+```bash
+git checkout 5f2dc10 -- <đường-dẫn>
+```
+
+`5f2dc10` là commit cuối trước khi dọn. Lấy tất cả: `git revert <commit-dọn-dẹp>`.
