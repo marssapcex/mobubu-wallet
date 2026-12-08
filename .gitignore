@@ -48,3 +48,14 @@ pnpm-debug.log*
 *.sqlite-shm
 *.sqlite-wal
 /private/
+node_modules/
+build/
+dist/
+.env
+.env.*
+*.key
+*.pem
+*.log
+private/
+*.testnet-state/
+cache/
