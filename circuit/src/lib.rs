@@ -20,6 +20,7 @@
 //! which is why `docs/PQ-PROFILE.md` records that the L1 gas budget cannot hold this profile
 //! and that milestone 4 needs an explicit off-chain/L2/recursion decision first.
 
+pub mod batch;
 pub mod blake2b512;
 pub mod field;
 pub mod fp8;

@@ -10,7 +10,7 @@ là hệ chứng minh không ai audit được. Mọi primitive viết từ đ�
 # rustc 1.88.0 (6b00bc388 2025-06-23) + std wasm32-unknown-unknown
 export PATH=$HOME/.local/rust188/sysroot/bin:$PATH
 
-cargo test --offline          # 55 test
+cargo test --offline          # 63 test
 cargo run --offline --release --bin kat     # KAT + bảng soundness + số đo FRI
 cargo build --offline --release --target wasm32-unknown-unknown --lib   # cho prover trên browser
 ```
@@ -25,6 +25,7 @@ Số đo phải chạy `--release`; bản debug chậm hơn khoảng 8–10 lầ
 | `src/field.rs` | Goldilocks p = 2^64−2^32+1, Fp2 = Fp[x]/(x²−7) | 10.000 phép nhân so với `u128 % p`; 7 là non-residue; nghịch đảo; Fp2 là trường |
 | `src/fp8.rs` | tháp Fp ⊂ Fp2 ⊂ Fp4 ⊂ Fp8 = Fp4[z]/(z²−y), U = 2+3x | U và y là non-square (kiểm bằng luỹ thừa (pᵏ−1)/2); tiên đề trường; liên hợp × norm; nghịch đảo luỹ đẳng; serialize 64 byte, từ chối limb ≥ p |
 | `src/fri.rs` | FRI trên Fp8, cam kết Merkle BLAKE2b-512, tầng cuối là hằng số | 20 test: honest verify ở n=64/512, bắt degree vượt, sửa lá / sibling / index / hằng số cuối, bỏ truy vấn, 0 truy vấn, replay shape, sai label, ω bậc 2^32 |
+| `src/batch.rs` | mở khoá Merkle gộp: mỗi vị trí và mỗi sibling gửi một lần, encoding chuẩn (thừa/thiếu node bị từ chối) | 8 test: root khớp `fri::Commitment`, mọi vị trí đơn, 4 tập gộp, trùng lặp, sửa value/sibling/root, node thừa, cây 1 lá |
 | `src/merkle.rs` | cây nhị phân depth 32, frontier, path + verify | mọi lá verify được, sai dữ liệu/sai index/sửa sibling bị từ chối |
 | `src/transcript.rs` | Fiat–Shamir trên BLAKE2b-512, rejection sampling | cùng label ⇒ cùng challenge, khác label ⇒ khác, index đúng khoảng |
 | `src/lib.rs` | `PROTOCOL_LABEL`, `ReleaseGate` | bảng bit ở `kat` |
@@ -66,29 +67,34 @@ ROOT_OF_UNITY_2_32 = 1753635133440165772      (kiểm: w^(2^31) = −1, w^(2^32)
 
 ## Số đo thật (release, máy sandbox, 86 truy vấn, BLAKE2b-512 64 byte/digest)
 
-| n | degree | vòng | proof | nếu dedupe opening | B/truy vấn | prove | verify |
-|---|---|---|---|---|---|---|---|
-| 512 | 64 | 6 | 496.560 B | — | 5.773 | 2,1 ms | 3,9 ms |
-| 1.024 | 128 | 7 | 617.720 B | — | 7.182 | 4,2 ms | 4,7 ms |
-| 2.048 | 256 | 8 | 749.888 B | — | 8.719 | 8,7 ms | 5,6 ms |
-| 4.096 | 512 | 9 | 893.064 B | — | 10.384 | 18,9 ms | 6,6 ms |
-| 16.384 | 2.048 | 11 | 1.212.440 B | 402.008 B (33%) | 14.098 | — | — |
-| 65.536 | 8.192 | 13 | 1.575.848 B | 600.424 B (38%) | 18.323 | — | — |
-| 262.144 | 32.768 | 15 | 1.983.288 B | 860.280 B (43%) | 23.061 | — | — |
+| n | degree | vòng | per-query | **batched** | prove | verify |
+|---|---|---|---|---|---|---|
+| 512 | 64 | 6 | 496.560 B | **55.840 B** | 2,1 ms | 4,0 ms |
+| 1.024 | 128 | 7 | 617.720 B | **89.776 B** | 4,3 ms | 4,9 ms |
+| 2.048 | 256 | 8 | 749.888 B | **132.832 B** | 9,1 ms | 5,9 ms |
+| 4.096 | 512 | 9 | 893.064 B | **181.120 B** | 19,3 ms | 7,0 ms |
+| 16.384 | 2.048 | 11 | 1.212.440 B | **330.448 B** | — | — |
+| 65.536 | 8.192 | 13 | 1.575.848 B | **508.400 B** | — | — |
+| 262.144 | 32.768 | 15 | 1.983.288 B | **748.688 B** | — | — |
+
+"batched" là số đo bằng `src/batch.rs` (module đã implement và test), không phải ước lượng:
+mỗi vòng dựng cây trên codeword, mở hợp các vị trí mà 86 truy vấn chạm tới, mỗi node gửi một
+lần. **Verifier FRI hiện vẫn dùng layout per-query** — nối `batch` vào `prove`/`verify` là việc
+kế tiếp, và khi đó con số 508 KB mới là kích thước thật của proof.
 
 Các dòng từ 16.384 trở lên đo bằng word hằng (degree 0): kích thước proof chỉ phụ thuộc shape,
 không phụ thuộc đa thức, nên đây là số đo hợp lệ cho shape đó, không phải ngoại suy.
 
 **Kết luận audit quan trọng nhất của mốc này:** ước lượng cũ "~420 KB" là **sai**; ở trace
-2^16 thật, FRI-512 với 86 truy vấn là **1,58 MB**. Dedupe opening (mỗi node chỉ gửi một lần)
-đưa xuống **600 KB** — vẫn là 4,7× mục tiêu 128 KB. Nghĩa là:
+2^16, FRI-512 với 86 truy vấn là **1,58 MB** ở layout per-query và **508 KB** khi gộp opening
+(đo, không suy ra). Nghĩa là:
 
-- 94 KB proof hiện tại của verifier vendored tốn 4,0–4,1 M gas ⇒ ~43 gas/byte. 1,58 MB ⇒
-  **~68 M gas**, gấp đôi cả block limit; 600 KB vẫn ~26 M gas. **Không thể verify on-chain L1**
-  với profile này.
-- Đường đi còn lại phải chọn có ý thức: (a) dedupe + digest 32 byte ⇒ ~300 KB (vẫn ~13 M gas);
-  (b) verify off-chain / trên L2 rồi checkpoint root lên L1; (c) đệ quy (verify FRI trong một
-  STARK khác). Mốc 4 không được bắt đầu trước khi chọn xong.
+- 94 KB proof của verifier vendored tốn 4,0–4,1 M gas ⇒ ~43 gas/byte. 1,58 MB ⇒ **~68 M gas**
+  (quá block limit); 508 KB ⇒ **~22 M gas** — vừa block limit nhưng vẫn **5× ngân sách 4 M**
+  của thiết kế hiện tại. Kết luận: profile này **không verify được trên L1**.
+- Ba đường còn lại, phải chọn có ý thức: (a) digest 32 byte ⇒ ~254 KB, ~11 M gas, kèm ghi chú
+  trần va chạm lượng tử 128 bit; (b) verify off-chain/L2 rồi checkpoint root lên L1; (c) đệ quy
+  (verify FRI trong một STARK khác). Mốc 4 không được bắt đầu trước khi chọn xong.
 
 ## Bảng soundness (in bởi `kat`)
 

@@ -74,22 +74,25 @@ tuyên bố bảo mật.
 
 `cargo run --release --bin kat` in ra bảng này; đơn vị byte, digest 64 byte, 86 truy vấn:
 
-| n | degree | vòng | proof | dedupe (cận trên) |
+| n | degree | vòng | per-query | batched (đo) |
 |---|---|---|---|---|
-| 512 | 64 | 6 | 496.560 | — |
-| 4.096 | 512 | 9 | 893.064 | — |
-| 16.384 | 2.048 | 11 | 1.212.440 | 402.008 |
-| **65.536** | 8.192 | 13 | **1.575.848** | **600.424** |
-| 262.144 | 32.768 | 15 | 1.983.288 | 860.280 |
+| 512 | 64 | 6 | 496.560 | 55.840 |
+| 4.096 | 512 | 9 | 893.064 | 181.120 |
+| 16.384 | 2.048 | 11 | 1.212.440 | 330.448 |
+| **65.536** | 8.192 | 13 | **1.575.848** | **508.400** |
+| 262.144 | 32.768 | 15 | 1.983.288 | 748.688 |
+
+"batched" đo bằng `circuit/src/batch.rs` (mở khoá gộp, đã implement + 8 test). Verifier FRI
+chưa nối sang layout đó; khi nối, 508 KB là kích thước proof thật ở trace 2^16.
 
 Ước lượng "~420 KB, ~7–8 M gas" ở bảng trên là **sai** và giờ đã có số thay thế:
 
-- 1,58 MB ở trace 2^16; dedupe opening (mỗi node một lần) còn 600 KB, tức 38% — không đủ.
+- 1,58 MB ở trace 2^16; gộp opening còn 508 KB (32%) — vẫn 4× mục tiêu 128 KB.
 - Neo gas duy nhất ta có là verifier vendored: 94 KB ⇒ 4,0–4,1 M gas, khoảng 43 gas/byte
-  (chủ yếu calldata). Tuyến tính: 1,58 MB ⇒ **~68 M gas**, 600 KB ⇒ **~26 M gas**. Cả hai
-  vượt xa ngân sách 4 M của thiết kế hiện tại và cả block limit 30 M.
+  (chủ yếu calldata). Tuyến tính: 1,58 MB ⇒ **~68 M gas** (quá block limit 30 M), 508 KB ⇒
+  **~22 M gas** — vừa block limit nhưng vẫn **5× ngân sách 4 M** của thiết kế hiện tại.
 - Vì vậy **mốc 4 (verify on-chain L1) không thể bắt đầu** trước khi chọn một trong ba:
-  (a) dedupe + digest 32 byte ⇒ ~300 KB (~13 M gas) và ghi rõ trần va chạm lượng tử 128 bit;
+  (a) digest 32 byte ⇒ ~254 KB (~11 M gas) và ghi rõ trần va chạm lượng tử 128 bit;
   (b) verify off-chain/L2, chỉ checkpoint root lên L1; (c) đệ quy FRI trong một STARK khác.
 
 Con số này là kết quả audit, không phải thất bại cần che: một hệ chứng minh không lắp được vào
@@ -100,7 +103,7 @@ ngân sách gas thì phải biết trước khi viết verifier Solidity, không
 | Mốc | Nội dung | Nghiệm thu |
 |---|---|---|
 | **1** | Primitive: BLAKE2b-512, Goldilocks + Fp2, Merkle 32, transcript | ✅ `cargo test` 22/22, KAT RFC 7693 khớp |
-| **2** | Fp4/Fp8; FRI 86 truy vấn với cam kết BLAKE2b-512, tầng cuối hằng số, transcript đầy đủ; **bỏ Poseidon khỏi đường tới hạn** | ✅ `cargo test` 55/55; honest proof verify ở n=64 và n=512; degree 20, lá/sibling/index bị sửa, 0 truy vấn, replay shape đều bị từ chối; wasm32 build |
+| **2** | Fp4/Fp8; mở khoá Merkle gộp; FRI 86 truy vấn với cam kết BLAKE2b-512, tầng cuối hằng số, transcript đầy đủ; **bỏ Poseidon khỏi đường tới hạn** | ✅ `cargo test` 63/63; honest proof verify ở n=64 và n=512; degree 20, lá/sibling/index bị sửa, 0 truy vấn, replay shape đều bị từ chối; wasm32 build |
 | 3 | AIR cho quan hệ rút note (BLAKE2b trong mạch), dedupe opening, quyết định L1 vs L2 | proof cho một lần rút thật; kích thước sau dedupe; quyết định được ghi vào §5b |
 | 4 | Verifier Solidity `Fp8Fri.sol` + `NativeStark256.sol` + note client (AES-256-GCM) | proof thật verify on-chain trên devnet |
 | 5 | ML-KEM-1024, ML-DSA-87, LMS cho manifest; bỏ mọi đường cong khỏi luồng mới | KAT cho từng thuật toán, không còn ECDSA/X25519 trong code mới |

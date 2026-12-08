@@ -459,34 +459,30 @@ pub fn encoded_size(proof: &Proof, answers: &[Vec<Step>]) -> usize {
     total
 }
 
-/// What the same proof would cost if the openings were deduplicated: per round, one leaf value
-/// per distinct position (64 B) and one hash per distinct internal node (64 B), instead of one
-/// full path per opened position. This is an *upper bound on the saving* — the verifier would
-/// have to accept a set of (position, path) pairs rather than the per-query `Step` layout — so it
-/// is reported next to the measured size, never instead of it.
-pub fn deduped_size(proof: &Proof, answers: &[Vec<Step>]) -> usize {
-    use std::collections::BTreeSet;
-    let mut total = 8 + 8 + 8 * proof.rounds.len() + OUT_LEN * proof.roots.len() + FIELD_BYTES;
-    total += 8 * proof.queries.len();
-    for (r, round) in proof.rounds.iter().enumerate() {
-        let depth = round.len.trailing_zeros() as usize;
-        let mut leaves = BTreeSet::new();
-        let mut nodes: BTreeSet<(usize, usize)> = BTreeSet::new();
+/// The size the proof really has with batched openings (`crate::batch`): each round's codeword
+/// gets a tree, the union of positions any query touches is opened once, and the per-round
+/// `size_bytes` is summed. This hashes the whole trace, so it is a measurement path, not a
+/// verifier path.
+pub fn batched_size(pd: &ProverData, answers: &[Vec<Step>]) -> usize {
+    let mut total =
+        8 + 8 + 8 * pd.proof.rounds.len() + OUT_LEN * pd.proof.roots.len() + FIELD_BYTES;
+    total += 8 * pd.proof.queries.len();
+    for (r, round) in pd.proof.rounds.iter().enumerate() {
+        let tree = match crate::batch::Tree::build(&pd.codewords[r]) {
+            Ok(t) => t,
+            Err(_) => return total,
+        };
+        let half = round.len / 2;
+        let mut positions = Vec::with_capacity(answers.len() * 2);
         for steps in answers {
-            let step = &steps[r];
-            let half = round.len / 2;
-            let sib = if step.index < half { step.index + half } else { step.index - half };
-            for p in [step.index, sib] {
-                leaves.insert(p);
-                let mut idx = p;
-                for level in 0..depth {
-                    idx /= 2;
-                    nodes.insert((level, idx));
-                }
-            }
+            let idx = steps[r].index;
+            positions.push(idx);
+            positions.push(if idx < half { idx + half } else { idx - half });
         }
-        total += FIELD_BYTES * leaves.len();
-        total += OUT_LEN * nodes.len();
+        match tree.open(&positions) {
+            Ok(o) => total += o.size_bytes(),
+            Err(_) => return total,
+        }
     }
     total
 }
@@ -554,15 +550,17 @@ mod tests {
         assert_ne!(omega.pow_u64(8), Fp8::ONE);
     }
 
+
     #[test]
-    fn deduped_size_never_exceeds_the_per_query_layout() {
-        let (pd, answers) = honest(64, 8, 0xbeef_0000_1234_5678);
-        let full = encoded_size(&pd.proof, &answers);
-        let dedup = deduped_size(&pd.proof, &answers);
-        assert!(dedup <= full, "dedup {dedup} > full {full}");
-        // At n = 64 with 86 queries over 64 positions every position is opened, so the dedup
-        // layout is exact: 64 leaf values, 63 internal nodes, per round.
-        println!("n=64: full {full} B, dedup {dedup} B");
+    fn batching_the_openings_is_worth_doing() {
+        // 86 queries × 2 halves = 172 positions per round, over domains that shrink to 16, so
+        // paths overlap heavily: opening each position and each sibling once is worth far more
+        // than the 40% the naive node count suggests.
+        let (pd, answers) = honest(1024, 128, 0x3141_5926_5358_9793);
+        let per_query = encoded_size(&pd.proof, &answers);
+        let batched = batched_size(&pd, &answers);
+        println!("n=1024: per-query {per_query} B, batched {batched} B");
+        assert!(batched < per_query / 4, "batching saved less than 4×: {batched}");
     }
 
     #[test]

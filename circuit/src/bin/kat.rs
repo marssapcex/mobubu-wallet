@@ -6,7 +6,7 @@
 
 use std::time::Instant;
 
-use hcmtrail_circuit::fri::{self, answer, deduped_size, encoded_size, MIN_QUERIES};
+use hcmtrail_circuit::fri::{self, answer, batched_size, encoded_size, MIN_QUERIES};
 use hcmtrail_circuit::{
     blake2b512, merkle::MerkleTree, Fp, Fp2, Fp4, Fp8, ReleaseGate, PROTOCOL_LABEL,
 };
@@ -45,22 +45,20 @@ fn fri_row(n: usize) {
     };
     let prove_ms = t0.elapsed();
 
-    let t1 = Instant::now();
     let answers: Vec<Vec<fri::Step>> = pd.proof.queries.iter().map(|q| answer(&pd, *q)).collect();
-    let answer_us = t1.elapsed();
 
     let t2 = Instant::now();
     let ok = fri::verify(&pd.proof, b"kat/fri", &answers).is_ok();
     let verify_ms = t2.elapsed();
 
     let size = encoded_size(&pd.proof, &answers);
+    let batched = batched_size(&pd, &answers);
     println!(
-        "{n:>6}  deg {deg:>5}  rounds {:>2}  {:>8} B  {:>6} B/query  prove {:>7.1} ms  answer {:>6.1} ms  verify {:>6.1} ms  {}",
+        "{n:>6}  deg {deg:>5}  rounds {:>2}  per-query {:>8} B  batched {:>8} B  prove {:>6.1} ms  verify {:>6.1} ms  {}",
         pd.proof.rounds.len(),
         size,
-        size / answers.len(),
+        batched,
         prove_ms.as_secs_f64() * 1e3,
-        answer_us.as_secs_f64() * 1e3,
         verify_ms.as_secs_f64() * 1e3,
         if ok { "ok" } else { "REJECTED" },
     );
@@ -82,14 +80,13 @@ fn fri_row_shape_only(n: usize) {
     let answers: Vec<Vec<fri::Step>> = pd.proof.queries.iter().map(|q| answer(&pd, *q)).collect();
     let size = encoded_size(&pd.proof, &answers);
     let ok = fri::verify(&pd.proof, b"kat/fri", &answers).is_ok();
-    let dedup = deduped_size(&pd.proof, &answers);
+    let batched = batched_size(&pd, &answers);
     println!(
-        "{n:>6}  (constant word)      rounds {:>2}  {:>9} B  dedup {:>9} B ({:.0}%)  {:>6} B/query  {}",
+        "{n:>6}  (constant word)      rounds {:>2}  per-query {:>9} B  batched {:>9} B ({:.0}%)  {}",
         pd.proof.rounds.len(),
         size,
-        dedup,
-        100.0 * dedup as f64 / size as f64,
-        size / answers.len(),
+        batched,
+        100.0 * batched as f64 / size as f64,
         if ok { "ok" } else { "REJECTED" },
     );
 }

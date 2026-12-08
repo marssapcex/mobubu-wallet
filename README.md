@@ -42,7 +42,7 @@ Rust (1.88.0, đúng bản đã build proof cũ; toolchain lấy từ npm, xem `
 ```bash
 export PATH=$HOME/.local/rust188/sysroot/bin:$PATH
 cd circuit
-cargo test --offline                      # 55 test
+cargo test --offline                      # 63 test
 cargo run --offline --release --bin kat   # KAT + bảng soundness + số đo FRI
 ```
 
