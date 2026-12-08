@@ -65,7 +65,9 @@ tuyên bố bảo mật.
 |---|---|---|
 | Trường | Fp8 = Goldilocks^8 (512 bit) | Fp4 (256 bit) là mức tối thiểu; Fp8 để dư |
 | Rate FRI | 1/8 | 3 bit mỗi truy vấn |
-| Số truy vấn | **86** | 86 × 3 = 258 bit cổ điển ⇒ 129 bit lượng tử |
+| Blowup (rate) | **2^5 (1/32)** | 5 bit mỗi truy vấn; đổi từ 1/8 sau khi đo §5b |
+| Số truy vấn | **48** | 48 × 5 = 240 |
+| Grinding (PoW) | **18 bit** | 240 + 18 = 258 bit cổ điển ⇒ 129 bit lượng tử |
 | Hash | BLAKE2b-512, domain tag 1 byte | leaf 0x00, node 0x01, empty 0x02, transcript 0x10 |
 | Độ sâu cây | 32 | 2^32 note, khớp cây Solidity hiện tại |
 | Kích thước proof | **đo được, xem §5b** | ước lượng cũ 420 KB đã bị số đo bác bỏ |
@@ -74,26 +76,34 @@ tuyên bố bảo mật.
 
 `cargo run --release --bin kat` in ra bảng này; đơn vị byte, digest 64 byte, 86 truy vấn:
 
-| n | degree | vòng | per-query | batched (đo) |
-|---|---|---|---|---|
-| 512 | 64 | 6 | 496.560 | 55.840 |
-| 4.096 | 512 | 9 | 893.064 | 181.120 |
-| 16.384 | 2.048 | 11 | 1.212.440 | 330.448 |
-| **65.536** | 8.192 | 13 | **1.575.848** | **508.400** |
-| 262.144 | 32.768 | 15 | 1.983.288 | 748.688 |
+Đo ở trace 2^16 (word hằng — kích thước chỉ phụ thuộc shape), theo đúng công thức
+`queries × log2(blowup) + grinding` mà `winter-air::ProofOptions` và ethSTARK dùng:
 
-"batched" đo bằng `circuit/src/batch.rs` (mở khoá gộp, đã implement + 8 test). Verifier FRI
-chưa nối sang layout đó; khi nối, 508 KB là kích thước proof thật ở trace 2^16.
+| blowup | queries | grind | bit | vòng | per-query | batched (đo) |
+|---|---|---|---|---|---|---|
+| 2^3 | 86 | 0 | 258/129 | 13 | 1.575.868 | 503.508 |
+| 2^4 | 64 | 0 | 256/128 | 12 | 1.131.972 | 417.556 |
+| 2^4 | 60 | 18 | 258/129 | 12 | 1.061.284 | 395.412 |
+| **2^5** | **48** | **18** | **258/129** | **11** | 812.284 | **333.460** |
+| 2^3 | 43 | 0 | 129/64 | 13 | 788.452 | 307.708 (dưới cổng) |
+
+Profile chốt: **blowup 2^5, 48 truy vấn, 18 bit grinding** — nhỏ hơn 34% so với 86 truy vấn ở
+blowup 2^3 với cùng mức soundness, verify 6,1 ms thay vì 11,6 ms. Prover trả giá: LDE gấp 32
+lần degree thay vì 8. Grinding 18 bit là lựa chọn của ethSTARK; trần 32 bit là của Winterfell.
+
+Theo domain: 512 → 42.900 B · 4.096 → 127.572 B · 16.384 → 217.460 B · 65.536 → 333.460 B.
 
 Ước lượng "~420 KB, ~7–8 M gas" ở bảng trên là **sai** và giờ đã có số thay thế:
 
-- 1,58 MB ở trace 2^16; gộp opening còn 508 KB (32%) — vẫn 4× mục tiêu 128 KB.
+- 1,58 MB ở trace 2^16; gộp opening còn 503 KB; đổi sang blowup 32/48 truy vấn còn **333 KB**
+  — vẫn vượt mục tiêu 128 KB và vẫn quá ngân sách gas.
 - Neo gas duy nhất ta có là verifier vendored: 94 KB ⇒ 4,0–4,1 M gas, khoảng 43 gas/byte
-  (chủ yếu calldata). Tuyến tính: 1,58 MB ⇒ **~68 M gas** (quá block limit 30 M), 508 KB ⇒
-  **~22 M gas** — vừa block limit nhưng vẫn **5× ngân sách 4 M** của thiết kế hiện tại.
+  (chủ yếu calldata). Calldata 333 KB × 16 gas/byte ≈ **5,3 M gas** trước cả phép nhân Fp8 và
+  băm; benchmark công khai cho raw STARK trên L1 là 2,5–5 M gas cho proof 40–200 KB.
 - Vì vậy **mốc 4 (verify on-chain L1) không thể bắt đầu** trước khi chọn một trong ba:
-  (a) digest 32 byte ⇒ ~254 KB (~11 M gas) và ghi rõ trần va chạm lượng tử 128 bit;
-  (b) verify off-chain/L2, chỉ checkpoint root lên L1; (c) đệ quy FRI trong một STARK khác.
+  (a) digest 32 byte ⇒ ~170 KB, ~2,7 M gas calldata, kèm ghi chú trần va chạm lượng tử 128 bit;
+  (b) verify off-chain/L2, chỉ checkpoint root lên L1 — cách StarkNet/SHARP đang làm;
+  (c) wrap sang Groth16/PLONK **không dùng được** vì hồ sơ này loại pairing.
 
 Con số này là kết quả audit, không phải thất bại cần che: một hệ chứng minh không lắp được vào
 ngân sách gas thì phải biết trước khi viết verifier Solidity, không phải sau.
@@ -103,7 +113,7 @@ ngân sách gas thì phải biết trước khi viết verifier Solidity, không
 | Mốc | Nội dung | Nghiệm thu |
 |---|---|---|
 | **1** | Primitive: BLAKE2b-512, Goldilocks + Fp2, Merkle 32, transcript | ✅ `cargo test` 22/22, KAT RFC 7693 khớp |
-| **2** | Fp4/Fp8; mở khoá Merkle gộp; FRI 86 truy vấn với cam kết BLAKE2b-512, tầng cuối hằng số, transcript đầy đủ; **bỏ Poseidon khỏi đường tới hạn** | ✅ `cargo test` 63/63; honest proof verify ở n=64 và n=512; degree 20, lá/sibling/index bị sửa, 0 truy vấn, replay shape đều bị từ chối; wasm32 build |
+| **2** | Fp4/Fp8; mở khoá Merkle gộp; FRI tham số hoá + grinding 18 bit (48 truy vấn, blowup 32) với cam kết BLAKE2b-512, tầng cuối hằng số, transcript đầy đủ; **bỏ Poseidon khỏi đường tới hạn** | ✅ `cargo test` 68/68; honest proof verify ở n=64 và n=512; degree 20, lá/sibling/index bị sửa, 0 truy vấn, replay shape đều bị từ chối; wasm32 build |
 | 3 | AIR cho quan hệ rút note (BLAKE2b trong mạch), dedupe opening, quyết định L1 vs L2 | proof cho một lần rút thật; kích thước sau dedupe; quyết định được ghi vào §5b |
 | 4 | Verifier Solidity `Fp8Fri.sol` + `NativeStark256.sol` + note client (AES-256-GCM) | proof thật verify on-chain trên devnet |
 | 5 | ML-KEM-1024, ML-DSA-87, LMS cho manifest; bỏ mọi đường cong khỏi luồng mới | KAT cho từng thuật toán, không còn ECDSA/X25519 trong code mới |

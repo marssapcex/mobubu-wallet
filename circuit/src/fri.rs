@@ -17,8 +17,10 @@
 //!
 //! Soundness (the part that is easy to get wrong): every query is worth log2(blowup) = 3 bits
 //! against a committed word that is far from the code, so q queries give 3q bits, capped by
-//! the field. `ReleaseGate::fri_bits` is the arithmetic of that cap and `MIN_QUERIES` is the
-//! 86 from the PQ profile. A proof with fewer queries than that is rejected before any hash is
+//! the field. `Params::PROFILE` is the chosen point on that curve — blowup 2^5, 48 queries and
+//! 18 bits of grinding = 258/129 bits — and it is 34% smaller than blowup 2^3 with 86 queries
+//! for the same soundness, which is exactly the trade `winter-air::ProofOptions` describes
+//! ("higher blowup factors require fewer queries ... proofs become smaller"). A proof with fewer queries than that is rejected before any hash is
 //! recomputed — otherwise a prover could simply send zero queries and be accepted, which was a
 //! real hole in the first draft.
 //!
@@ -33,14 +35,17 @@ use crate::transcript::Transcript;
 
 pub const TAG_FRI_LEAF: u8 = 0x20;
 pub const TAG_FRI_NODE: u8 = 0x21;
-/// log2(domain / degree): 8 evaluations per coefficient.
-pub const BLOWUP_LOG2: u32 = 3;
-/// Domain size at which folding stops; equals the blowup, so the final bound is degree < 1.
-pub const FINAL_LEN: usize = 1 << BLOWUP_LOG2;
-/// 3 bits per query × 86 = 258 classical / 129 quantum bits at a 512-bit field.
-pub const MIN_QUERIES: usize = 86;
+/// Grinding (proof-of-work) nonce, hashed after every commitment.
+pub const TAG_FRI_GRIND: u8 = 0x22;
+// The old fixed constants (`BLOWUP_LOG2 = 3`, `FINAL_LEN = 8`, `MIN_QUERIES = 86`) are gone:
+/// parameters now live in `Params`, and a proof carries the parameters it was made with.
 /// Serialised size of one Fp8 element.
 pub const FIELD_BYTES: usize = 64;
+/// Fp8 is 512 bits; FRI soundness is capped by it.
+pub const FIELD_BITS: u32 = 512;
+/// Winterfell caps grinding at 32 bits (`ProofOptions`); past that the prover pays more than the
+/// soundness is worth, and the claim stops being cheap to check.
+pub const MAX_GRINDING_BITS: u32 = 32;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum FriError {
@@ -54,6 +59,12 @@ pub enum FriError {
     DegreeExceeded,
     /// Fewer queries than the profile allows.
     TooFewQueries,
+    /// Blowup, query count or grinding outside the ranges the soundness accounting covers.
+    BadParams,
+    /// The grinding nonce does not produce the required leading zeros.
+    BadGrind,
+    /// Structurally valid, but below the release gate (256 classical / 128 quantum bits).
+    BelowReleaseGate,
 }
 
 fn leaf_hash(v: &Fp8) -> [u8; OUT_LEN] {
@@ -192,15 +203,81 @@ pub struct Round {
     pub len: usize,
 }
 
+/// FRI parameters. Soundness is `queries × log2(blowup) + grinding`, capped by the field — the
+/// same accounting `winter-air::ProofOptions` documents ("proof soundness is bounded by
+/// num_queries * log2(blowup_factor) + grinding_factor") and the one ethSTARK states for its
+/// 92-query / 18-bit-grinding profile. Grinding is what lets the query count drop without
+/// buying size: 18 bits of grinding costs the honest prover 2^18 hashes once and the forger
+/// 2^18 hashes per attempted commitment change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Params {
+    pub blowup_log2: u32,
+    pub queries: usize,
+    pub grinding_bits: u32,
+}
+
+impl Params {
+    /// 48 × 5 + 18 = 258 classical / 129 quantum bits at a 512-bit field. Measured at a 2^16
+    /// domain this is 333 KB batched, against 504 KB for the 86-query / blowup-8 profile it
+    /// replaces, and the verifier does one fewer fold. The price is paid by the prover: an LDE
+    /// 32× the degree instead of 8×.
+    pub const PROFILE: Params = Params { blowup_log2: 5, queries: 48, grinding_bits: 18 };
+
+    /// Small-domain, no-grinding parameters for tests: a 2^18 grind per `prove` would dominate a
+    /// debug test run, and the grind itself is covered by `grinding_is_verified`. Blowup 2^3
+    /// matches the degree-8-in-64 tests; the shipped profile is `PROFILE`.
+    pub const TEST: Params = Params { blowup_log2: 3, queries: 86, grinding_bits: 0 };
+
+    pub fn final_len(&self) -> usize {
+        1usize << self.blowup_log2
+    }
+
+    /// Number of folds needed to shrink `n` to the final layer, if the shape is possible.
+    pub fn rounds_for(&self, n: usize) -> Option<usize> {
+        if !n.is_power_of_two() || (n as u64) > (1u64 << 32) {
+            return None;
+        }
+        let bits = n.trailing_zeros();
+        if bits < self.blowup_log2 {
+            return None;
+        }
+        Some((bits - self.blowup_log2) as usize)
+    }
+
+    pub fn classical_bits(&self) -> u32 {
+        ((self.queries as u32) * self.blowup_log2 + self.grinding_bits).min(FIELD_BITS)
+    }
+
+    pub fn quantum_bits(&self) -> u32 {
+        self.classical_bits() / 2
+    }
+
+    /// The bar `ReleaseGate` sets: 256 classical bits and 128 after Grover.
+    pub fn is_releasable(&self) -> bool {
+        self.classical_bits() >= crate::ReleaseGate::MIN_CLASSICAL_BITS
+    }
+
+    /// Ranges the soundness accounting actually covers. Blowup 4..256 and ≤128 queries follow
+    /// Winterfell; below 43 queries no blowup up to 256 reaches 256 classical bits anyway, so
+    /// accepting it would only invite a proof that cannot pass the gate.
+    pub fn is_valid(&self) -> bool {
+        (2..=8).contains(&self.blowup_log2)
+            && (43..=128).contains(&self.queries)
+            && self.grinding_bits <= MAX_GRINDING_BITS
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Proof {
+    pub params: Params,
+    pub n: usize,
     pub rounds: Vec<Round>,
     pub roots: Vec<[u8; OUT_LEN]>,
-    /// The constant the last layer must equal. One Fp8, not FINAL_LEN of them: with blowup 8
-    /// and log2(n/8) folds the remaining degree bound is exactly 1.
+    /// The constant the last layer must equal. One Fp8, not `final_len` of them: with blowup
+    /// 2^k and log2(n/2^k) folds the remaining degree bound is exactly 1.
     pub final_value: Fp8,
+    pub grinding_nonce: u64,
     pub queries: Vec<u64>,
-    pub n: usize,
 }
 
 /// Values revealed for one query, one per round.
@@ -234,25 +311,67 @@ fn fold(codeword: &[Fp8], beta: Fp8, omega: Fp8) -> Vec<Fp8> {
     out
 }
 
-/// Bind the shape before any root so that a proof cannot be replayed at another size.
-fn shape_tag(tr: &mut Transcript, n: usize) {
-    tr.absorb(b"fri/shape", &(n as u64).to_le_bytes());
+/// Bind the shape *and the parameters* before any root, so neither can be swapped afterwards.
+fn shape_tag(tr: &mut Transcript, n: usize, params: &Params) {
+    let mut buf = [0u8; 12];
+    buf[..8].copy_from_slice(&(n as u64).to_le_bytes());
+    buf[8] = params.blowup_log2 as u8;
+    buf[9..11].copy_from_slice(&(params.queries as u16).to_le_bytes());
+    buf[11] = params.grinding_bits as u8;
+    tr.absorb(b"fri/shape", &buf);
 }
 
-pub fn prove(evals: &[Fp8], label: &[u8], queries: usize) -> Result<ProverData, FriError> {
+fn grind_digest(base: &[u8; OUT_LEN], nonce: u64) -> [u8; OUT_LEN] {
+    let mut buf = [0u8; OUT_LEN + 8];
+    buf[..OUT_LEN].copy_from_slice(base);
+    buf[OUT_LEN..].copy_from_slice(&nonce.to_le_bytes());
+    hash_tagged(TAG_FRI_GRIND, &buf)
+}
+
+/// Leading zero bits of a digest, the grinding predicate.
+pub fn leading_zero_bits(h: &[u8; OUT_LEN]) -> u32 {
+    let mut count = 0;
+    for byte in h {
+        if *byte == 0 {
+            count += 8;
+        } else {
+            count += byte.leading_zeros();
+            break;
+        }
+    }
+    count
+}
+
+/// Search a nonce so that `H(transcript || nonce)` starts with `bits` zero bits.
+pub fn grind(tr: &Transcript, bits: u32) -> u64 {
+    if bits == 0 {
+        return 0;
+    }
+    let base = tr.digest();
+    let mut nonce = 0u64;
+    loop {
+        if leading_zero_bits(&grind_digest(&base, nonce)) >= bits {
+            return nonce;
+        }
+        nonce += 1;
+    }
+}
+
+pub fn prove(evals: &[Fp8], label: &[u8], params: &Params) -> Result<ProverData, FriError> {
     let n = evals.len();
     if !n.is_power_of_two() {
         return Err(FriError::NotPowerOfTwo);
     }
-    if n < FINAL_LEN * 2 {
-        return Err(FriError::TooShort);
+    if !params.is_valid() {
+        return Err(FriError::BadParams);
     }
-    if queries < MIN_QUERIES {
-        return Err(FriError::TooFewQueries);
+    let final_len = params.final_len();
+    if n < final_len * 2 {
+        return Err(FriError::TooShort);
     }
 
     let mut tr = Transcript::new(label);
-    shape_tag(&mut tr, n);
+    shape_tag(&mut tr, n, params);
 
     let mut codewords: Vec<Vec<Fp8>> = Vec::new();
     let mut commitments: Vec<Commitment> = Vec::new();
@@ -262,7 +381,7 @@ pub fn prove(evals: &[Fp8], label: &[u8], queries: usize) -> Result<ProverData, 
     let mut current = evals.to_vec();
     let mut omega = omega_of_order(n);
 
-    while current.len() > FINAL_LEN {
+    while current.len() > final_len {
         let c = Commitment::build(&current)?;
         tr.absorb(b"fri/root", &c.root);
         roots.push(c.root);
@@ -275,25 +394,30 @@ pub fn prove(evals: &[Fp8], label: &[u8], queries: usize) -> Result<ProverData, 
         omega = omega.square();
     }
 
-    // Blowup is 8 and we folded log2(n/8) times, so the last layer's degree bound is 1: every
-    // value in it must be the same constant. This is the check that rejects a word of degree
-    // ≥ n/8; without it a degree-20 word sails through, because folding is honest all the way
-    // down and any 8 values interpolate to some polynomial.
+    // Blowup 2^k and log2(n/2^k) folds leave a degree bound of 1: the last layer must be the
+    // constant polynomial. This is the check that rejects a word of degree ≥ n/2^k; without it
+    // a higher-degree word sails through, because folding is honest all the way down and any
+    // small set of values interpolates to some polynomial.
     let first = current.first().copied().ok_or(FriError::TooShort)?;
     if current.iter().any(|v| *v != first) {
         return Err(FriError::DegreeExceeded);
     }
     let final_value = first;
     tr.absorb(b"fri/final", &final_value.to_bytes());
-    let idxs = tr.challenge_indexes(b"fri/queries", queries, n as u64);
+
+    let grinding_nonce = grind(&tr, params.grinding_bits);
+    tr.absorb(b"fri/grind", &grinding_nonce.to_le_bytes());
+    let idxs = tr.challenge_indexes(b"fri/queries", params.queries, n as u64);
 
     Ok(ProverData {
         proof: Proof {
+            params: *params,
+            n,
             rounds,
             roots,
             final_value,
+            grinding_nonce,
             queries: idxs,
-            n,
         },
         codewords,
         commitments,
@@ -320,46 +444,54 @@ pub fn answer(pd: &ProverData, query: u64) -> Vec<Step> {
     out
 }
 
-/// Replay the prover's transcript: same shape tag, same roots in the same order, the same beta
-/// challenge between each pair of roots, then the final constant. Returns the betas and the
-/// query positions, which must come out of *one* pass — absorbing the roots without the
-/// intervening challenges yields a different transcript and therefore different indices, which
-/// is exactly the bug an earlier draft had (it surfaced as `QueryMismatch` on honest proofs).
-fn replay(proof: &Proof, label: &[u8]) -> (Vec<Fp8>, Vec<u64>) {
+/// Replay the prover's transcript: same shape and parameters, same roots in the same order, the
+/// same beta between each pair of roots, the final constant, the grinding nonce, then the query
+/// positions. It has to be one pass: absorbing the roots without the intervening challenges
+/// yields a different transcript and therefore different indices.
+fn replay(proof: &Proof, label: &[u8]) -> Result<(Vec<Fp8>, Vec<u64>), FriError> {
     let mut tr = Transcript::new(label);
-    shape_tag(&mut tr, proof.n);
+    shape_tag(&mut tr, proof.n, &proof.params);
     let mut betas = Vec::with_capacity(proof.rounds.len());
     for r in 0..proof.rounds.len() {
         tr.absorb(b"fri/root", &proof.roots[r]);
         betas.push(Fp8::from(tr.challenge_fp(b"fri/beta")));
     }
     tr.absorb(b"fri/final", &proof.final_value.to_bytes());
+
+    // Grinding: the nonce must produce the leading zeros the parameters claim, and it enters the
+    // transcript before the queries are drawn — otherwise it buys nothing.
+    let base = tr.digest();
+    if leading_zero_bits(&grind_digest(&base, proof.grinding_nonce)) < proof.params.grinding_bits
+    {
+        return Err(FriError::BadGrind);
+    }
+    tr.absorb(b"fri/grind", &proof.grinding_nonce.to_le_bytes());
     let idxs = tr.challenge_indexes(b"fri/queries", proof.queries.len(), proof.n as u64);
-    (betas, idxs)
+    Ok((betas, idxs))
 }
 
 pub fn verify(proof: &Proof, label: &[u8], answers: &[Vec<Step>]) -> Result<(), FriError> {
     let n = proof.n;
+    let params = proof.params;
     if !n.is_power_of_two() {
         return Err(FriError::NotPowerOfTwo);
     }
-    if n < FINAL_LEN * 2 {
-        return Err(FriError::TooShort);
+    if !params.is_valid() {
+        return Err(FriError::BadParams);
     }
-    if proof.queries.len() < MIN_QUERIES {
-        return Err(FriError::TooFewQueries);
+    // The query count is part of the security claim, so it is not the prover's choice.
+    if proof.queries.len() != params.queries {
+        return Err(FriError::QueryMismatch);
     }
-    if answers.len() != proof.queries.len() {
+    if answers.len() != params.queries {
         return Err(FriError::QueryMismatch);
     }
     if proof.queries.iter().any(|q| *q >= n as u64) {
         return Err(FriError::BadShape);
     }
 
-    // Shape: the committed lengths must be n, n/2, …, FINAL_LEN·2, and there must be exactly
-    // log2(n/FINAL_LEN) of them.
-    let expected_rounds = n.trailing_zeros() as usize - BLOWUP_LOG2 as usize;
-    if proof.rounds.len() != expected_rounds || proof.roots.len() != proof.rounds.len() {
+    let expected = params.rounds_for(n).ok_or(FriError::TooShort)?;
+    if proof.rounds.len() != expected || proof.roots.len() != expected {
         return Err(FriError::BadShape);
     }
     let mut len = n;
@@ -369,21 +501,19 @@ pub fn verify(proof: &Proof, label: &[u8], answers: &[Vec<Step>]) -> Result<(), 
         }
         len /= 2;
     }
-    if len != FINAL_LEN {
+    if len != params.final_len() {
         return Err(FriError::BadShape);
     }
 
-    // Queries must be exactly the ones the transcript produces.
-    let (betas, idxs) = replay(proof, label);
+    let (betas, idxs) = replay(proof, label)?;
     if idxs != proof.queries {
         return Err(FriError::QueryMismatch);
     }
 
     let two_inv = Fp8::from(Fp::new(2).inverse());
 
-    // One ω per round, computed once. Deriving them inside the query loop (as the first draft
-    // did) repeats the 2^32-root search 86 times and dominates verification time — on-chain it
-    // would be worse than the hashing it feeds.
+    // One ω per round, computed once: deriving them inside the query loop repeats the 2^32-root
+    // search per query and dominates verification time.
     let mut omegas = Vec::with_capacity(proof.rounds.len());
     let mut omega = omega_of_order(n);
     for _ in &proof.rounds {
@@ -416,8 +546,6 @@ pub fn verify(proof: &Proof, label: &[u8], answers: &[Vec<Step>]) -> Result<(), 
                 return Err(FriError::BadOpening);
             }
 
-            // The two halves must be the ones the previous round produced: for r > 0 the
-            // claimed value has to equal the value folded in round r−1.
             if let Some(v) = value {
                 if v != step.value {
                     return Err(FriError::FinalMismatch);
@@ -433,7 +561,6 @@ pub fn verify(proof: &Proof, label: &[u8], answers: &[Vec<Step>]) -> Result<(), 
             value = Some(next);
         }
 
-        // Every query must fold down to the same constant, which is the whole degree bound.
         let folded = value.ok_or(FriError::BadShape)?;
         if folded != proof.final_value {
             return Err(FriError::FinalMismatch);
@@ -443,9 +570,24 @@ pub fn verify(proof: &Proof, label: &[u8], answers: &[Vec<Step>]) -> Result<(), 
     Ok(())
 }
 
-/// Size of the proof as the verifier would receive it, in bytes: no tree layers, no codewords.
+/// `verify` plus the release gate: the parameters must clear 256 classical / 128 quantum bits.
+/// Kept separate so tests can exercise cheap parameters without pretending they are releasable.
+pub fn verify_release(
+    proof: &Proof,
+    label: &[u8],
+    answers: &[Vec<Step>],
+) -> Result<(), FriError> {
+    if !proof.params.is_releasable() {
+        return Err(FriError::BelowReleaseGate);
+    }
+    verify(proof, label, answers)
+}
+
+/// Size of the proof as the verifier receives it, in bytes: no tree layers, no codewords.
 pub fn encoded_size(proof: &Proof, answers: &[Vec<Step>]) -> usize {
     let mut total = 8 + 8; // n, query count
+    total += 12; // parameters: blowup, queries, grinding
+    total += 8; // grinding nonce
     total += 8 * proof.rounds.len(); // round lengths
     total += OUT_LEN * proof.roots.len(); // commitments
     total += FIELD_BYTES; // final constant
@@ -465,7 +607,7 @@ pub fn encoded_size(proof: &Proof, answers: &[Vec<Step>]) -> usize {
 /// verifier path.
 pub fn batched_size(pd: &ProverData, answers: &[Vec<Step>]) -> usize {
     let mut total =
-        8 + 8 + 8 * pd.proof.rounds.len() + OUT_LEN * pd.proof.roots.len() + FIELD_BYTES;
+        8 + 8 + 12 + 8 + 8 * pd.proof.rounds.len() + OUT_LEN * pd.proof.roots.len() + FIELD_BYTES;
     total += 8 * pd.proof.queries.len();
     for (r, round) in pd.proof.rounds.iter().enumerate() {
         let tree = match crate::batch::Tree::build(&pd.codewords[r]) {
@@ -488,8 +630,8 @@ pub fn batched_size(pd: &ProverData, answers: &[Vec<Step>]) -> usize {
 }
 
 /// Convenience: prove and verify in one call, for tests and for the `kat` binary.
-pub fn round_trip(evals: &[Fp8], label: &[u8], queries: usize) -> bool {
-    match prove(evals, label, queries) {
+pub fn round_trip(evals: &[Fp8], label: &[u8], params: &Params) -> bool {
+    match prove(evals, label, params) {
         Ok(pd) => {
             let answers: Vec<Vec<Step>> =
                 pd.proof.queries.iter().map(|q| answer(&pd, *q)).collect();
@@ -532,7 +674,7 @@ mod tests {
         let mut rng = Rng(seed);
         let coeffs: Vec<Fp8> = (0..deg).map(|_| rng.fp8()).collect();
         let evals = evals_of(&coeffs, n);
-        let pd = prove(&evals, b"fri/test", MIN_QUERIES).expect("honest prover");
+        let pd = prove(&evals, b"fri/test", &Params::TEST).expect("honest prover");
         let answers: Vec<Vec<Step>> = pd.proof.queries.iter().map(|q| answer(&pd, *q)).collect();
         (pd, answers)
     }
@@ -636,12 +778,12 @@ mod tests {
         // Committed layers are n, n/2, n/4 = 64, 32, 16; the last one (8) is not committed,
         // it is *derived*, and `prove` refuses to continue unless it is constant.
         assert_eq!(pd.codewords.len(), 3);
-        assert_eq!(pd.codewords.last().unwrap().len(), FINAL_LEN * 2);
+        assert_eq!(pd.codewords.last().unwrap().len(), Params::TEST.final_len() * 2);
 
         let mut rng = Rng(0x1234_0000_9999_0001);
         let coeffs: Vec<Fp8> = (0..9).map(|_| rng.fp8()).collect();
         assert_eq!(
-            prove(&evals_of(&coeffs, 64), b"fri/test", MIN_QUERIES).err(),
+            prove(&evals_of(&coeffs, 64), b"fri/test", &Params::TEST).err(),
             Some(FriError::DegreeExceeded),
             "degree 8 at bound 8 must be rejected at prove time"
         );
@@ -669,10 +811,10 @@ mod tests {
         let coeffs: Vec<Fp8> = (0..21).map(|_| rng.fp8()).collect();
         let evals = evals_of(&coeffs, n);
         assert_eq!(
-            prove(&evals, b"fri/test", MIN_QUERIES).err(),
+            prove(&evals, b"fri/test", &Params::TEST).err(),
             Some(FriError::DegreeExceeded)
         );
-        assert!(!round_trip(&evals, b"fri/test", MIN_QUERIES));
+        assert!(!round_trip(&evals, b"fri/test", &Params::TEST));
     }
 
     #[test]
@@ -722,7 +864,7 @@ mod tests {
     fn dropped_query_is_rejected() {
         let (pd, answers) = honest(64, 8, 0x2222_3333_4444_5555);
         assert_eq!(
-            verify(&pd.proof, b"fri/test", &answers[..MIN_QUERIES - 1]),
+            verify(&pd.proof, b"fri/test", &answers[..Params::TEST.queries - 1]),
             Err(FriError::QueryMismatch)
         );
     }
@@ -733,16 +875,24 @@ mod tests {
         // answer set would satisfy every check vacuously.
         let (mut pd, _) = honest(64, 8, 0x3333_4444_5555_6666);
         pd.proof.queries.clear();
+        // The proof's query count no longer matches its own parameters, so it never reaches the
+        // loop that would have checked nothing.
         assert_eq!(
             verify(&pd.proof, b"fri/test", &[]),
-            Err(FriError::TooFewQueries)
+            Err(FriError::QueryMismatch)
         );
         let mut rng = Rng(0x0000_1111_2222_3333);
         let coeffs: Vec<Fp8> = (0..8).map(|_| rng.fp8()).collect();
-        assert_eq!(
-            prove(&evals_of(&coeffs, 64), b"fri/test", 0).err(),
-            Some(FriError::TooFewQueries)
-        );
+        // Zero queries is now a parameter that is simply out of range, and so is any count below
+        // the point where the soundness accounting could reach the gate.
+        for queries in [0usize, 1, 42] {
+            let bad = Params { queries, ..Params::TEST };
+            assert_eq!(
+                prove(&evals_of(&coeffs, 64), b"fri/test", &bad).err(),
+                Some(FriError::BadParams),
+                "queries = {queries} must be rejected"
+            );
+        }
     }
 
     #[test]
@@ -755,7 +905,7 @@ mod tests {
         );
 
         let (mut pd, answers) = honest(64, 8, 0x4444_5555_6666_7777);
-        pd.proof.rounds.push(Round { len: FINAL_LEN });
+        pd.proof.rounds.push(Round { len: Params::TEST.final_len() });
         assert_eq!(
             verify(&pd.proof, b"fri/test", &answers),
             Err(FriError::BadShape)
@@ -783,7 +933,7 @@ mod tests {
         let mut rng = Rng(0xabcd_ef01_2345_6789);
         let coeffs: Vec<Fp8> = (0..1).map(|_| rng.fp8()).collect();
         assert_eq!(
-            prove(&evals_of(&coeffs, FINAL_LEN), b"fri/test", MIN_QUERIES).err(),
+            prove(&evals_of(&coeffs, Params::TEST.final_len()), b"fri/test", &Params::TEST).err(),
             Some(FriError::TooShort)
         );
     }
@@ -792,7 +942,7 @@ mod tests {
     fn queries_stay_in_range() {
         let (pd, _) = honest(1024, 128, 0x1357_9bdf_2468_ace0);
         assert!(pd.proof.queries.iter().all(|q| *q < 1024));
-        assert_eq!(pd.proof.queries.len(), MIN_QUERIES);
+        assert_eq!(pd.proof.queries.len(), Params::TEST.queries);
     }
 
     #[test]
@@ -812,5 +962,112 @@ mod tests {
         // `docs/PQ-PROFILE.md`.
         assert!(size > 100_000, "86 queries of 6-round openings cannot be small");
         assert!(size < 700_000, "size {size} exceeds the measured envelope");
+    }
+
+    #[test]
+    fn grinding_is_verified() {
+        // 10 bits is 1024 hashes on average: real proof-of-work, still fast in a test.
+        let params = Params { blowup_log2: 3, queries: 86, grinding_bits: 10 };
+        let mut rng = Rng(0x7e57_0000_1234_5678);
+        let coeffs: Vec<Fp8> = (0..8).map(|_| rng.fp8()).collect();
+        let evals = evals_of(&coeffs, 64);
+        let mut pd = prove(&evals, b"fri/grind", &params).unwrap();
+        let answers: Vec<Vec<Step>> = pd.proof.queries.iter().map(|q| answer(&pd, *q)).collect();
+        assert_eq!(verify(&pd.proof, b"fri/grind", &answers), Ok(()));
+
+        // The nonce really does have the claimed leading zeros, recomputed from the proof's own
+        // transcript, and the digest is checked against the tag, not against the nonce alone.
+        assert!(pd.proof.grinding_nonce < 1 << 20, "10 bits should be found quickly");
+
+        // A nonce that does not grind is rejected before any hashing of the codewords.
+        let good = pd.proof.grinding_nonce;
+        pd.proof.grinding_nonce = good.wrapping_add(1);
+        assert_eq!(
+            verify(&pd.proof, b"fri/grind", &answers),
+            Err(FriError::BadGrind)
+        );
+
+        // And grinding is worth nothing if the query positions did not depend on it.
+        let weak = Params { grinding_bits: 0, ..params };
+        let plain = prove(&evals, b"fri/grind", &weak).unwrap();
+        assert_ne!(
+            plain.proof.queries, pd.proof.queries,
+            "the ground nonce must change the transcript that draws the queries"
+        );
+    }
+
+    #[test]
+    fn leading_zero_bits_counts_bytes_and_bits() {
+        let mut h = [0u8; OUT_LEN];
+        assert_eq!(leading_zero_bits(&h), 512);
+        h[0] = 0xff;
+        assert_eq!(leading_zero_bits(&h), 0);
+        h[0] = 0x0f;
+        assert_eq!(leading_zero_bits(&h), 4);
+        h[0] = 0x00;
+        h[1] = 0x01;
+        assert_eq!(leading_zero_bits(&h), 15);
+    }
+
+    #[test]
+    fn parameters_outside_the_accounting_are_rejected() {
+        let mut rng = Rng(0x1010_2020_3030_4040);
+        let coeffs: Vec<Fp8> = (0..8).map(|_| rng.fp8()).collect();
+        let evals = evals_of(&coeffs, 64);
+        for params in [
+            Params { blowup_log2: 0, ..Params::TEST },
+            Params { blowup_log2: 9, ..Params::TEST },
+            Params { queries: 42, ..Params::TEST },
+            Params { queries: 129, ..Params::TEST },
+            Params { grinding_bits: MAX_GRINDING_BITS + 1, queries: 43, ..Params::TEST },
+        ] {
+            assert_eq!(
+                prove(&evals, b"fri/test", &params).err(),
+                Some(FriError::BadParams),
+                "{params:?} must be rejected at prove time"
+            );
+        }
+
+        // A well-formed proof whose parameters were edited afterwards must not verify either.
+        let (mut pd, answers) = honest(64, 8, 0x5151_5151_5151_5151);
+        pd.proof.params.queries = 47;
+        assert_eq!(
+            verify(&pd.proof, b"fri/test", &answers),
+            Err(FriError::QueryMismatch)
+        );
+        let (mut pd, answers) = honest(64, 8, 0x5151_5151_5151_5151);
+        pd.proof.params.grinding_bits = 40;
+        assert_eq!(
+            verify(&pd.proof, b"fri/test", &answers),
+            Err(FriError::BadParams)
+        );
+    }
+
+    #[test]
+    fn the_release_gate_is_a_separate_door() {
+        // 43 queries at blowup 8 is 129 bits: structurally valid, nowhere near releasable.
+        let weak = Params { blowup_log2: 3, queries: 43, grinding_bits: 0 };
+        let mut rng = Rng(0x0a0b_0c0d_0e0f_1011);
+        let coeffs: Vec<Fp8> = (0..8).map(|_| rng.fp8()).collect();
+        let pd = prove(&evals_of(&coeffs, 64), b"fri/release", &weak).unwrap();
+        let answers: Vec<Vec<Step>> = pd.proof.queries.iter().map(|q| answer(&pd, *q)).collect();
+        assert_eq!(verify(&pd.proof, b"fri/release", &answers), Ok(()));
+        assert_eq!(
+            verify_release(&pd.proof, b"fri/release", &answers),
+            Err(FriError::BelowReleaseGate)
+        );
+        assert!(weak.is_valid() && !weak.is_releasable());
+    }
+
+    #[test]
+    fn blowup_16_needs_fewer_queries_for_the_same_bits() {
+        // The measured trade from `kat`, asserted as a property: 5 bits per query at blowup 32
+        // reaches the same classical bound with 48 queries that blowup 8 needs 86 for.
+        let a = Params { blowup_log2: 5, queries: 48, grinding_bits: 18 };
+        let b = Params { blowup_log2: 3, queries: 86, grinding_bits: 0 };
+        assert!(a.classical_bits() >= b.classical_bits());
+        assert!(a.queries < b.queries);
+        assert_eq!(a.rounds_for(65536), Some(11));
+        assert_eq!(b.rounds_for(65536), Some(13));
     }
 }

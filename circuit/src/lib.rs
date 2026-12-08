@@ -31,9 +31,7 @@ pub mod transcript;
 pub use blake2b512::{blake2b512, hash_tagged};
 pub use field::{Fp, Fp2, P};
 pub use fp8::{Fp4, Fp8};
-pub use fri::{
-    FriError, Proof, ProverData, MIN_QUERIES, ROOT_OF_UNITY_2_32,
-};
+pub use fri::{FriError, Params, Proof, ProverData, ROOT_OF_UNITY_2_32};
 pub use merkle::{verify as merkle_verify, Digest, MerkleTree, DEPTH};
 pub use transcript::Transcript;
 
@@ -48,16 +46,26 @@ impl ReleaseGate {
     pub const MIN_CLASSICAL_BITS: u32 = 256;
     pub const TARGET_QUANTUM_BITS: u32 = 128;
 
-    /// FRI soundness in bits: queries × log2(1/rate), capped by field size.
-    pub fn fri_bits(queries: u32, log2_inv_rate: u32, field_bits: u32) -> u32 {
-        let by_queries = queries.saturating_mul(log2_inv_rate);
-        by_queries.min(field_bits)
+    /// FRI soundness in bits, the form `winter-air::ProofOptions` documents and ethSTARK uses:
+    /// `queries × log2(blowup) + grinding`, capped by the field size. Grinding is not a bonus —
+    /// it is a term in the bound, and leaving it out of this function made the gate reject the
+    /// profile it had just certified.
+    pub fn fri_bits(queries: u32, log2_inv_rate: u32, grinding_bits: u32, field_bits: u32) -> u32 {
+        queries
+            .saturating_mul(log2_inv_rate)
+            .saturating_add(grinding_bits)
+            .min(field_bits)
     }
 
     /// A profile is releasable when the classical bound clears 256 bits and Grover on
     /// that bound still leaves 128 bits.
-    pub fn is_releasable(queries: u32, log2_inv_rate: u32, field_bits: u32) -> bool {
-        let classical = Self::fri_bits(queries, log2_inv_rate, field_bits);
+    pub fn is_releasable(
+        queries: u32,
+        log2_inv_rate: u32,
+        grinding_bits: u32,
+        field_bits: u32,
+    ) -> bool {
+        let classical = Self::fri_bits(queries, log2_inv_rate, grinding_bits, field_bits);
         classical >= Self::MIN_CLASSICAL_BITS && classical / 2 >= Self::TARGET_QUANTUM_BITS
     }
 }
@@ -68,18 +76,28 @@ mod tests {
 
     #[test]
     fn the_query_profile_clears_the_release_gate() {
-        // The constant the code enforces and the arithmetic the gate claims must agree, or one
-        // of them is a lie that only shows up in a document nobody re-runs.
-        assert_eq!(MIN_QUERIES, 86);
+        // The parameters the code ships and the arithmetic the gate claims must agree, or one of
+        // them is a lie that only shows up in a document nobody re-runs.
+        let p = Params::PROFILE;
+        assert_eq!((p.blowup_log2, p.queries, p.grinding_bits), (5, 48, 18));
+        assert_eq!(p.classical_bits(), 258);
+        assert_eq!(p.quantum_bits(), 129);
+        assert!(p.is_valid() && p.is_releasable());
         assert!(ReleaseGate::is_releasable(
-            MIN_QUERIES as u32,
-            3,
+            p.queries as u32,
+            p.blowup_log2,
+            p.grinding_bits,
             512
         ));
-        assert!(!ReleaseGate::is_releasable(19, 3, 512));
+        // The old 86-query / blowup-8 profile still clears the gate, it is just bigger.
+        assert!(ReleaseGate::is_releasable(86, 3, 0, 512));
+        // Without grinding, 48 queries at blowup 32 are 240 bits: below the bar, which is why
+        // the shipped profile grinds 18 bits.
+        assert!(!ReleaseGate::is_releasable(48, 5, 0, 512));
+        assert_eq!(ReleaseGate::fri_bits(48, 5, 18, 512), 258);
+        assert!(!ReleaseGate::is_releasable(19, 3, 0, 512));
         // Fp4 is the documented minimum: 86 × 3 = 258, capped at 256 by the field.
-        assert_eq!(ReleaseGate::fri_bits(86, 3, 256), 256);
-        assert_eq!(ReleaseGate::fri_bits(86, 3, 512), 258);
+        assert_eq!(ReleaseGate::fri_bits(86, 3, 0, 256), 256);
     }
 
     #[test]

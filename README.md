@@ -5,8 +5,8 @@ Hai nửa, một hợp đồng tham chiếu:
 - **Solidity** (43 file): pool ETH một chain, cây note depth 32, adapter verifier DEEP-FRI,
   staking phí HCMT. Đây là thứ đang chạy được trên devnet.
 - **`circuit/`** (Rust, không dependency): proof system zk-STARK mới, hậu lượng tử, viết từ
-  đặc tả. Mốc 1 + 2 xong: primitive, tháp Fp8, FRI 86 truy vấn chạy được và đã **đo** kích
-  thước proof. Chưa có AIR, chưa có verifier Solidity — xem `docs/PQ-PROFILE.md` §5b, §6.
+  đặc tả. Mốc 1 + 2 xong: primitive, tháp Fp8, FRI có grinding (blowup 32 / 48 truy vấn / 18 bit
+  PoW ⇒ 258 bit cổ điển) và đã **đo** kích thước proof: 333 KB ở trace 2^16. Chưa có AIR, chưa có verifier Solidity — xem `docs/PQ-PROFILE.md` §5b, §6.
 
 ```
 circuit/                 zk-STARK hậu lượng tử (Rust, không dependency) — xem circuit/README.md
@@ -32,7 +32,7 @@ foundry.toml · package.json · LICENSES.md · SECURITY.md
 | `contracts/vault/NativeNoteDeposits.sol` | commitment, chia note, phí tính một lần |
 | `contracts/vault/NativeStark.sol` | adapter verifier: offset proof, ghim codehash |
 | `contracts/ethereum/EthFeeStaking.sol` | phí 9 bps, kỳ 30 ngày, rebate relayer |
-| `circuit/src/fri.rs` | FRI trên Fp8, cam kết BLAKE2b-512, tầng cuối hằng số, 86 truy vấn |
+| `circuit/src/fri.rs` | FRI trên Fp8, BLAKE2b-512, tầng cuối hằng số, grinding (PoW), tham số hoá blowup/queries |
 | `circuit/src/blake2b512.rs` | hash của toàn hệ: transcript, node Merkle, tag tách miền |
 
 ## Build
@@ -42,7 +42,7 @@ Rust (1.88.0, đúng bản đã build proof cũ; toolchain lấy từ npm, xem `
 ```bash
 export PATH=$HOME/.local/rust188/sysroot/bin:$PATH
 cd circuit
-cargo test --offline                      # 63 test
+cargo test --offline                      # 68 test
 cargo run --offline --release --bin kat   # KAT + bảng soundness + số đo FRI
 ```
 

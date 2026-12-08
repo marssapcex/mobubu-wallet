@@ -6,7 +6,7 @@
 
 use std::time::Instant;
 
-use hcmtrail_circuit::fri::{self, answer, batched_size, encoded_size, MIN_QUERIES};
+use hcmtrail_circuit::fri::{self, answer, batched_size, encoded_size};
 use hcmtrail_circuit::{
     blake2b512, merkle::MerkleTree, Fp, Fp2, Fp4, Fp8, ReleaseGate, PROTOCOL_LABEL,
 };
@@ -15,28 +15,10 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn fri_row(n: usize) {
-    let omega = fri::omega_of_order(n);
-    let deg = n / 8;
-    // Deterministic pseudo-random coefficients: no RNG dependency, reproducible output.
-    let conv = |i: usize, salt: u64| {
-        let x = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ salt;
-        Fp2::new(x.rotate_left(17) % 7 + 1, x.rotate_left(31) % 11 + 2)
-    };
-    let coeffs: Vec<Fp8> = (0..deg)
-        .map(|i| {
-            Fp8::from_fp4(Fp4 {
-                c0: conv(i, 0x1234_5678),
-                c1: conv(i, 0x9abc_def0),
-            })
-        })
-        .collect();
-    let evals: Vec<Fp8> = (0..n)
-        .map(|i| fri::evaluate(&coeffs, omega.pow_u64(i as u64)))
-        .collect();
-
+fn fri_row(n: usize, params: &fri::Params) {
+    let evals = vec![Fp8::from(Fp::new(7)); n];
     let t0 = Instant::now();
-    let pd = match fri::prove(&evals, b"kat/fri", MIN_QUERIES) {
+    let pd = match fri::prove(&evals, b"kat/fri", params) {
         Ok(pd) => pd,
         Err(e) => {
             println!("{n:>6}  prove failed: {e:?}");
@@ -44,49 +26,24 @@ fn fri_row(n: usize) {
         }
     };
     let prove_ms = t0.elapsed();
-
     let answers: Vec<Vec<fri::Step>> = pd.proof.queries.iter().map(|q| answer(&pd, *q)).collect();
-
-    let t2 = Instant::now();
+    let t1 = Instant::now();
     let ok = fri::verify(&pd.proof, b"kat/fri", &answers).is_ok();
-    let verify_ms = t2.elapsed();
+    let verify_ms = t1.elapsed();
 
-    let size = encoded_size(&pd.proof, &answers);
-    let batched = batched_size(&pd, &answers);
     println!(
-        "{n:>6}  deg {deg:>5}  rounds {:>2}  per-query {:>8} B  batched {:>8} B  prove {:>6.1} ms  verify {:>6.1} ms  {}",
+        "{n:>6}  blowup 2^{}  q={:>3}  grind {:>2} -> {:>3}/{:>3} bit  rounds {:>2}  per-query {:>9} B  batched {:>9} B  prove {:>6.1} ms  verify {:>5.1} ms  {}  {}",
+        params.blowup_log2,
+        params.queries,
+        params.grinding_bits,
+        params.classical_bits(),
+        params.quantum_bits(),
         pd.proof.rounds.len(),
-        size,
-        batched,
+        encoded_size(&pd.proof, &answers),
+        batched_size(&pd, &answers),
         prove_ms.as_secs_f64() * 1e3,
         verify_ms.as_secs_f64() * 1e3,
-        if ok { "ok" } else { "REJECTED" },
-    );
-}
-
-
-/// Proof size depends only on the shape (n, rounds, queries), not on the polynomial. A constant
-/// word is a degree-0 word, so it proves honestly at any n without the O(n·d) cost of building a
-/// high-degree one — this is how the table reaches trace sizes that matter for the real circuit.
-fn fri_row_shape_only(n: usize) {
-    let evals = vec![Fp8::from(Fp::new(7)); n];
-    let pd = match fri::prove(&evals, b"kat/fri", MIN_QUERIES) {
-        Ok(pd) => pd,
-        Err(e) => {
-            println!("{n:>6}  prove failed: {e:?}");
-            return;
-        }
-    };
-    let answers: Vec<Vec<fri::Step>> = pd.proof.queries.iter().map(|q| answer(&pd, *q)).collect();
-    let size = encoded_size(&pd.proof, &answers);
-    let ok = fri::verify(&pd.proof, b"kat/fri", &answers).is_ok();
-    let batched = batched_size(&pd, &answers);
-    println!(
-        "{n:>6}  (constant word)      rounds {:>2}  per-query {:>9} B  batched {:>9} B ({:.0}%)  {}",
-        pd.proof.rounds.len(),
-        size,
-        batched,
-        100.0 * batched as f64 / size as f64,
+        if params.is_releasable() { "gate PASS" } else { "gate FAIL" },
         if ok { "ok" } else { "REJECTED" },
     );
 }
@@ -122,28 +79,42 @@ fn main() {
     println!("Fp8 inverse ok      : {}", w.mul(w.inverse()) == Fp8::ONE);
 
     println!("--- release gate (queries x log2(1/rate), field bits) ---");
-    for (q, rate_log, bits, note) in [
-        (19u32, 3u32, 64u32, "today: Goldilocks, 19 queries"),
-        (19, 3, 512, "Fp8 field, same 19 queries"),
-        (86, 3, 512, "Fp8, 86 queries (target profile)"),
-        (86, 3, 256, "Fp4, 86 queries"),
+    for (q, rate_log, grinding, bits, note) in [
+        (19u32, 3u32, 0u32, 64u32, "old: Goldilocks, 19 queries"),
+        (19, 3, 0, 512, "Fp8 field, same 19 queries"),
+        (86, 3, 0, 512, "blowup 8, 86 queries, no grinding"),
+        (48, 5, 18, 512, "PROFILE: blowup 32, 48 queries, 18-bit grind"),
+        (48, 5, 0, 512, "blowup 32, 48 queries, no grinding"),
+        (86, 3, 0, 256, "Fp4, 86 queries"),
     ] {
         println!(
-            "{q:>3} queries, rate 1/{:<4} field {:>3} bit -> classical {:>3} bit, quantum {:>3} bit : {}  [{}]",
+            "{q:>3} queries, rate 1/{:<4} grind {:>2} field {:>3} bit -> classical {:>3}, quantum {:>3} : {}  [{}]",
             1u32 << rate_log,
+            grinding,
             bits,
-            ReleaseGate::fri_bits(q, rate_log, bits),
-            ReleaseGate::fri_bits(q, rate_log, bits) / 2,
-            if ReleaseGate::is_releasable(q, rate_log, bits) { "PASS" } else { "blocked" },
+            ReleaseGate::fri_bits(q, rate_log, grinding, bits),
+            ReleaseGate::fri_bits(q, rate_log, grinding, bits) / 2,
+            if ReleaseGate::is_releasable(q, rate_log, grinding, bits) { "PASS" } else { "blocked" },
             note
         );
     }
 
-    println!("--- FRI measured (Fp8, BLAKE2b-512 leaves and nodes, 86 queries) ---");
-    for n in [512usize, 1024, 2048, 4096] {
-        fri_row(n);
+    println!("--- FRI profiles at n = 2^16 (constant word: size depends only on shape) ---");
+    let profiles = [
+        fri::Params { blowup_log2: 3, queries: 86, grinding_bits: 0 },
+        fri::Params { blowup_log2: 3, queries: 80, grinding_bits: 18 },
+        fri::Params { blowup_log2: 4, queries: 64, grinding_bits: 0 },
+        fri::Params { blowup_log2: 4, queries: 60, grinding_bits: 18 },
+        fri::Params { blowup_log2: 5, queries: 52, grinding_bits: 0 },
+        fri::Params { blowup_log2: 5, queries: 48, grinding_bits: 18 },
+        fri::Params { blowup_log2: 3, queries: 43, grinding_bits: 0 },
+    ];
+    for p in profiles {
+        fri_row(65536, &p);
     }
-    for n in [16384usize, 65536, 262144] {
-        fri_row_shape_only(n);
+
+    println!("--- smaller domains for the chosen profile ---");
+    for n in [512usize, 4096, 16384] {
+        fri_row(n, &fri::Params::PROFILE);
     }
 }
