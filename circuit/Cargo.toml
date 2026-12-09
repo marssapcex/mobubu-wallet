@@ -15,6 +15,10 @@ license = "MIT OR Apache-2.0"
 [lib]
 name = "hcmtrail_circuit"
 path = "src/lib.rs"
+# `cdylib` exists so the same code can be loaded as a wasm32 module and run beside the native
+# binary on identical bytes. A verifier that only compiles to wasm has not been tested; one that
+# has been executed there has.
+crate-type = ["rlib", "cdylib"]
 
 [[bin]]
 name = "kat"

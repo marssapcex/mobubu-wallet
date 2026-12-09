@@ -36,7 +36,9 @@ pub mod merkle;
 pub mod minijson;
 pub mod recover;
 pub mod transcript;
+pub mod fixture;
 pub mod vectors;
+pub mod wasm_api;
 pub mod zip2005;
 
 pub use blake2b512::{blake2b512, hash_tagged};

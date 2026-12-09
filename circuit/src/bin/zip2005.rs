@@ -6,6 +6,7 @@
 //! zip2005 statement <claim.json>              print the statement digest
 //! zip2005 check <claim.json> <witness.json>   re-execute the layer-H check
 //! zip2005 vectors <zip2005_vectors.json>      verify the generator's output against this build
+//! zip2005 fixture <dir>                       write the shared synthetic note as two JSON files
 //! ```
 //!
 //! **What `check` is, exactly.** It re-runs `recover::check`: the note's `rcm` binds its own
@@ -28,6 +29,7 @@ use hcmtrail_circuit::encoding::{
     encode_public_inputs, encode_witness, hex_decode_32, hex_decode_64, hex_encode,
     statement_digest, witness_commitment,
 };
+use hcmtrail_circuit::fixture::{claim_json, synthetic_note, witness_json};
 use hcmtrail_circuit::minijson::{self, Value};
 use hcmtrail_circuit::recover::{check, PublicInputs, Witness};
 use hcmtrail_circuit::vectors::check_vectors;
@@ -47,6 +49,10 @@ fn main() -> ExitCode {
             Some(path) => vectors(path),
             None => usage("vectors takes the generator's JSON file"),
         },
+        Some("fixture") => match args.get(1) {
+            Some(dir) => fixture(dir),
+            None => usage("fixture takes an output directory"),
+        },
         Some("help" | "--help" | "-h") | None => {
             print!("{USAGE}");
             ExitCode::SUCCESS
@@ -61,6 +67,7 @@ zip2005 — offline verifier for the hash-only layer of the ZIP 2005 recovery st
   zip2005 statement <claim.json>              print the statement digest of a claim
   zip2005 check <claim.json> <witness.json>   re-execute the layer-H check
   zip2005 vectors <zip2005_vectors.json>      verify the Python generator against this build
+  zip2005 fixture <dir>                       write the shared synthetic note (claim + witness)
 
 claim.json   {\"anchor\": <128 hex>, \"rk\": <64 hex>, \"nf\": <64 hex>}
 witness.json {\"rseed\",\"g_d\",\"pk_d\",\"v\",\"rho\",\"psi\",\"rcm\",\"cm\",\"index\",
@@ -225,6 +232,34 @@ fn check_cmd(claim_path: &str, witness_path: &str) -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+/// Write the shared synthetic note to `<dir>/claim.json` and `<dir>/witness.json`.
+///
+/// This exists so that harnesses in other languages run on the *same* bytes as this crate,
+/// rather than on a re-implementation of the fixture. `circuit/tools/wasm_parity.mjs` is that
+/// harness and it is the reason the subcommand is not test-only.
+fn fixture(dir: &str) -> ExitCode {
+    let (pi, witness) = synthetic_note();
+    let claim_path = std::path::Path::new(dir).join("claim.json");
+    let witness_path = std::path::Path::new(dir).join("witness.json");
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        eprintln!("zip2005: cannot create {dir}: {e}");
+        return ExitCode::from(2);
+    }
+    for (path, body) in [(&claim_path, claim_json(&pi)), (&witness_path, witness_json(&witness))] {
+        if let Err(e) = std::fs::write(path, body) {
+            eprintln!("zip2005: cannot write {}: {e}", path.display());
+            return ExitCode::from(2);
+        }
+    }
+    println!("{{");
+    println!("  \"claim\": \"{}\",", claim_path.display());
+    println!("  \"witness\": \"{}\",", witness_path.display());
+    println!("  \"statement_digest\": \"{}\",", hex_encode(&statement_digest(&pi)));
+    println!("  \"witness_commitment\": \"{}\"", hex_encode(&witness_commitment(&witness)));
+    println!("}}");
+    ExitCode::SUCCESS
 }
 
 fn vectors(path: &str) -> ExitCode {

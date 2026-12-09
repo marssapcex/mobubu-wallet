@@ -136,3 +136,33 @@ Two escape hatches, in decreasing order of trustworthiness:
   enough to fail the 2021-edition + wasm32 combination used here.
 - Copying a toolchain between `/tmp` and `$HOME` and expecting it to survive: `/tmp` is not
   preserved across sessions. `$HOME/.local/pqtools` is; that is why `ROOT` defaults there.
+
+## 9. The `wasm32` target does arrive — and how to prove it
+
+The bootstrap installs `rust-std-1.88.0-wasm32-unknown-unknown` as a *separate* component. When
+that one `npm pack` step is missed (or interrupted), the sysroot still looks healthy:
+
+```console
+$ rustc --version                       # rustc 1.88.0 (6b00bc388 2025-06-23)
+$ ls ~/.local/pqtools/rust/sysroot/lib/rustlib/
+components  etc  install.log  manifest-cargo  manifest-rust-std-x86_64-…  rust-installer-version
+```
+
+No target directories at all — the host std was linked into the sysroot directly, so the missing
+wasm32 std is invisible until something tries to build for it. A document in this repository
+once recorded "the sysroot has no targets" from exactly that state; the correct reading was "this
+install skipped one component". Re-run the Rust section of `docs/toolchain-bootstrap.sh` and:
+
+```console
+$ ls ~/.local/pqtools/rust/sysroot/lib/rustlib/
+manifest-rust-std-wasm32-unknown-unknown  wasm32-unknown-unknown  x86_64-unknown-linux-gnu  …
+$ cd circuit && cargo build --offline --release --target wasm32-unknown-unknown
+    Finished `release` profile [optimized] target(s) in 5.23s
+$ ls -l target/wasm32-unknown-unknown/release/hcmtrail_circuit.wasm
+-rwxr-xr-x 1 user user 106034 … hcmtrail_circuit.wasm
+```
+
+`rustc --print target-list` proves nothing here — it lists targets the compiler *knows about*,
+not ones it can link. The only test is a build, and the module is only tested once it runs; see
+`circuit/tools/wasm_parity.mjs`. `crate-type = ["rlib", "cdylib"]` in `circuit/Cargo.toml` is
+what makes that build emit a loadable module instead of an rlib nobody can instantiate.
