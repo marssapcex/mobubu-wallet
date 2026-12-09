@@ -84,12 +84,12 @@ pub fn derive_rcm(
     h.finalize()
 }
 
-/// Leaf of the re-hashed commitment tree: `H(0x30 ‖ ρ ‖ cm★x)`.
+/// Leaf of the re-hashed commitment tree: `H_tag(0x30, ρ ‖ cm★x)`.
 ///
 /// ZIP 2005 suggests folding `ρ` into the leaf when the tree is rebuilt, "it just removes
 /// potential complications due to duplicate commitments for the same note". The result is
 /// committed by the depth-32 tree in `merkle.rs` exactly like any other leaf input, so the
-/// leaf of that tree is `H(0x00 ‖ H(0x30 ‖ ρ ‖ cm★x))` — a hash all the way down, which is
+/// leaf of that tree is `H_tag(0x00, H_tag(0x30, ρ ‖ cm★x))` — a hash all the way down, which is
 /// the whole point.
 #[must_use]
 pub fn recovery_leaf_data(rho: &[u8; 32], cm: &[u8; 32]) -> [u8; OUT_LEN] {

@@ -37,9 +37,15 @@
 //! (`0x00`/`0x01`/`0x02`), the recovery leaf (`0x30`) or the transcript/FRI tags
 //! (`0x10`/`0x20`):
 //!
-//! * `statement_digest` = `H(0x31 ‖ public inputs)` — the value a proof must commit to.
-//! * `witness_commitment` = `H(0x32 ‖ witness)` — lets a prover bind to a witness without
+//! * `statement_digest` = `H_tag(0x31, public inputs)` — the value a proof must commit to.
+//! * `witness_commitment` = `H_tag(0x32, witness)` — lets a prover bind to a witness without
 //!   revealing it, and lets a test prove that a one-byte change really did change something.
+//!
+//! `H_tag(t, x)` is BLAKE2b-512 with the 16-byte personalization `"hcmtrail-pq-v02" ‖ t`, i.e.
+//! the tag lives in the **parameter block**, not at the front of the message; see
+//! `blake2b512::hash_tagged`. An earlier revision of these comments wrote `H(0x31 ‖ x)`, which
+//! would put the tag in the message; the two are different functions, and only the
+//! personalization form matches the pinned vectors.
 
 use crate::blake2b512::{hash_tagged, OUT_LEN};
 use crate::merkle::{Digest, DEPTH};
@@ -124,7 +130,7 @@ pub fn decode_public_inputs(bytes: &[u8]) -> Result<PublicInputs, WireError> {
     Ok(PublicInputs { anchor, rk, nf })
 }
 
-/// `H(0x31 ‖ public inputs)`. This is what a proof commits to; it is not an anchor.
+/// `H_tag(0x31, public inputs)`. This is what a proof commits to; it is not an anchor.
 #[must_use]
 pub fn statement_digest(pi: &PublicInputs) -> Digest {
     hash_tagged(TAG_STATEMENT, &encode_public_inputs(pi))
@@ -221,7 +227,7 @@ pub fn decode_witness(bytes: &[u8]) -> Result<Witness, WireError> {
     Ok(Witness { rseed, g_d, pk_d, v, rho, psi, rcm, cm, index, path })
 }
 
-/// `H(0x32 ‖ witness)`. Binding only: it reveals nothing, but anyone holding the witness can
+/// `H_tag(0x32, witness)`. Binding only: it reveals nothing, but anyone holding the witness can
 /// recompute it, which is exactly what the tests need.
 #[must_use]
 pub fn witness_commitment(w: &Witness) -> Digest {
@@ -407,7 +413,7 @@ mod tests {
 
     #[test]
     fn statement_and_witness_digests_are_domain_separated_from_the_tree() {
-        // `H(0x31 ‖ pi)` must not equal any tree hash of the same bytes: a verifier that
+        // `H_tag(0x31, pi)` must not equal any tree hash of the same bytes: a verifier that
         // confused them would accept a root as a statement.
         let (pi, _) = fixture();
         let raw = encode_public_inputs(&pi);

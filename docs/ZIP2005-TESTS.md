@@ -1,12 +1,15 @@
 # ZIP 2005 recovery layer: what the tests actually test, and what they do not
 
-Rust only. Everything below is `circuit/`, builds with `cargo`, runs offline, and has no
-dependencies — the crate's `[dependencies]` section is empty on purpose.
+Rust for the implementation, and two other languages for the cross-checks. Everything below is
+`circuit/`, builds with `cargo`, runs offline, and has no dependencies — the crate's
+`[dependencies]` section is empty on purpose. The cross-checks are Python
+(`tools/gen_zip2005_vectors.py`) and JavaScript (`tools/js_verifier.mjs`,
+`tools/wasm_parity.mjs`); neither is needed to build the crate.
 
 ```bash
 source ~/.local/pqtools/env.sh
 cd circuit
-cargo test --offline                        # 119 tests
+cargo test --offline                        # 120 tests
 cargo build --offline --release --target wasm32-unknown-unknown   # prerequisite for one test
 cargo run --offline --release --bin recover_kat
 python3 tools/gen_zip2005_vectors.py --check tests/zip2005_vectors.json
@@ -14,7 +17,7 @@ node tools/wasm_parity.mjs --wasm target/wasm32-unknown-unknown/release/hcmtrail
      --bin target/release/zip2005 --vectors tests/zip2005_vectors.json --rounds 2000
 ```
 
-The first command is the whole claim. If it does not print `119 passed; 0 failed; 0 warnings`,
+The first command is the whole claim. If it does not print `120 passed; 0 failed; 0 warnings`,
 nothing else in this document is worth reading. The `wasm_parity` test *skips* rather than fails
 when the wasm artifact is missing — it prints `wasm_parity: SKIPPED — <reason>` so the gap is
 visible in the test log either way.
@@ -33,11 +36,14 @@ visible in the test log either way.
 | `tests/cli.rs` | 6 | the binary: exit `0`/`1`/`2` meaning verified / rejected / malformed, deterministic output, `witness_bytes = 2354`, the `proof_system: "none"` label staying honest |
 | `src/wasm_api.rs` | 5 | the `extern "C"` ABI itself: version pin, zero-length allocation refused, the 256-byte output layout matching `encoding`, `-1` (bad bytes) vs `1` (false claim) staying distinct, non-UTF-8 vectors rejected |
 | `tests/wasm_parity.rs` | 1 | native and wasm32 builds disagreeing on any byte of any digest — the `usize` width assumption the whole wasm exercise exists to catch |
+| `tests/js_verifier.rs` | 1 | the whole hash-only layer, re-derived in JavaScript from the prose, disagreeing with this crate, including a Merkle path folded by a third implementation. Skips loudly when `node` is absent |
 
-**119 total: 107 unit + 6 CLI + 5 vector-file + 1 wasm parity. 0 failed, 0 warnings.** 27 of
+**120 total: 107 unit + 6 CLI + 5 vector-file + 1 wasm parity + 1 JS cross-implementation.
+0 failed, 0 warnings.** 27 of
 them came from the wire-format round — 9 `encoding`, 5 `minijson`, 1 `vectors`, 1 mutation
 sweep in `recover`, 5 vector-file, 6 CLI — and the 6 newest come from executing the wasm build
-(5 `wasm_api`, 1 `wasm_parity`). The count went 86 → 113 → 119 across three rounds; what changed
+(5 `wasm_api`, 1 `wasm_parity`), and the newest one from the JavaScript verifier. The count went
+86 → 113 → 119 → 120 across four rounds; what changed
 more than the count is that three separate artefacts now cross-check each other — the Python
 generator, the native binary, and the wasm module — instead of the Rust code checking itself.
 
@@ -82,6 +88,65 @@ embedded copy (and fails if the file on disk and the embedded copy diverge).
 
 28 comparisons per run. If both sides agreed only because one calls the other, the root would
 still match — it would just mean nothing.
+
+## A third implementation, in JavaScript, and the two defects it found
+
+`tools/gen_zip2005_vectors.py` is a second implementation, but it only *produces constants*: it
+never verifies a statement, so a misreading shared by the generator and the Rust code would
+survive. `tools/js_verifier.mjs` closes that: it is a third implementation, written from the
+prose in these files and from ZIP 2005, that re-derives `pre_rcm`, `rcm`, `ToScalar_Orchard`, the
+recovery leaf, the depth-32 tree, the path fold, the statement digest and the witness
+commitment, and then compares all of them against the committed vectors *and* against a fixture
+the native binary has just produced.
+
+```text
+33/33 comparisons matched (52/52 BLAKE2b KATs, 3 notes, 16 vector checks, 8 fixture checks)
+```
+
+| Group | Comparisons | What a mismatch would mean |
+|---|---:|---|
+| BLAKE2b KATs | 52 | the harness's own hash is wrong, so nothing below it counts |
+| vectors, per note (×3) | 4 each | `pre_rcm` layout, `rcm`, `ToScalar`, leaf input |
+| tree | 3 | empty leaf, first empty level, root over three notes |
+| `ToScalar` edges | 4 | reduction at `0`, `q−1`, `q`, `2^512−1` |
+| anchor vector | 2 | a second note with a different `rseed` and `v` |
+| tag placement | 1 | proves the tag-in-message and tag-in-personalization functions differ |
+| fixture | 8 | native `check`, `leaf_data`, `rcm`, `rcm_scalar`, `witness_bytes`, `proof_system: "none"`, and a path folded **in JS** matching the anchor |
+
+Two defects, both real, both found by building it:
+
+1. **`node:crypto` silently ignores the `personalization` option for BLAKE2b-512.** On Node
+   v22.22.3, `createHash('blake2b512', { personalization: Buffer.from("Zcash_ExpandSeed") })`
+   returns the same digest as passing no options at all — measured, not guessed. Every domain in
+   this protocol lives in the personalization, so a verifier built on `node:crypto` would have
+   collapsed six functions into one and still produced plausible-looking 64-byte values. The
+   harness therefore carries its own BLAKE2b (`tools/blake2b.mjs`, ~120 lines of BigInt) pinned
+   to `hashlib` by `tools/blake2b_kat.json` — 52 cases, regenerable with
+   `tools/gen_blake2b_kat.py`, including RFC 7693's `"abc"` and lengths straddling the 128-byte
+   block boundary in both directions.
+2. **The doc comments described a different function than the code computed.** Six places wrote
+   the domain tags as `H(0x31 ‖ public inputs)`, i.e. tag prepended to the message; the code
+   puts the tag in BLAKE2b's parameter block (`blake2b512::hash_tagged`). An implementer following
+   the comments would compute different digests and have no way to tell which side was wrong.
+   The vectors decided it — `tests/zip2005_vectors.json` pins `personal_this_repo`, and
+   `src/blake2b512.rs` is the definition — so the *comments* were corrected to `H_tag(0x31, ·)`,
+   not the code. `tests/zip2005_vectors.rs::the_vector_file_names_the_personalization_it_used`
+   is the test that keeps this honest.
+
+The harness failed its own first run, on the fixture path fold: it folded `leaf_data` where the
+tree leaf is `H_tag(0x00, leaf_data)`. That is worth stating because it is evidence the
+comparison is not vacuous — a checker that passes on its first attempt is usually a checker that
+is comparing the wrong things.
+
+Wall clock for the whole run, 5 consecutive runs: **77, 79, 92, 93, 94 ms** — nearly all of it
+process start plus pure-JS BLAKE2b at ~616 µs/KiB. It is a correctness harness, not a
+performance one; the 21.9 µs wasm figure below is the number to use for cost.
+
+**What it does not prove:** that the relation is the one Zcash needs (that still needs Pallas and
+a Sinsemilla tree), that a *proof* verifies (there is none), or that the Rust code is
+constant-time. It proves the hash-only layer has three implementations that agree, field by
+field, on the same committed constants — and that the recorded constants are reproducible from
+the documentation alone.
 
 ## The CLI is native re-execution, and says so
 

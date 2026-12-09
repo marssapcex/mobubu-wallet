@@ -111,7 +111,7 @@ pub struct Verified {
     /// `ToScalar_Orchard(rcm)` — the value that enters `NoteCommit`. Provided for
     /// measurement and cross-implementation pinning, not checked against anything.
     pub rcm_scalar: [u64; 4],
-    /// `H(0x30 ‖ ρ ‖ cm★x)`, the leaf input.
+    /// `H_tag(0x30, ρ ‖ cm★x)`, the leaf input.
     pub leaf_data: Digest,
 }
 

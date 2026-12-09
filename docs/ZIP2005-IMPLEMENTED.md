@@ -1,34 +1,39 @@
 # ZIP 2005: what is now implemented in Rust, and what is deliberately absent
 
-Rust only. Zcash is a Rust (Zebra) and C++ (zcashd) codebase; there is no EVM in it, so no
-part of the Recovery Protocol is expressed in Solidity. Everything below is
-`circuit/src/*.rs`, builds with `cargo`, and runs on `wasm32-unknown-unknown`.
+Rust, with the checks written in two other languages. Zcash is a Rust (Zebra) and C++ (zcashd)
+codebase; there is no EVM in it, so no part of the Recovery Protocol is expressed in Solidity.
+Everything below is `circuit/src/*.rs`, builds with `cargo`, and runs on
+`wasm32-unknown-unknown`; the Python and JavaScript files are harnesses, not shipped code.
 
 Reproduce:
 
 ```bash
 source ~/.local/pqtools/env.sh
 cd circuit
-cargo test --offline                          # 113 tests
+cargo test --offline                          # 120 tests
 cargo run --offline --release --bin recover_kat
 python3 tools/gen_zip2005_vectors.py --check tests/zip2005_vectors.json
 cargo run --offline --release --bin zip2005 -- vectors tests/zip2005_vectors.json
+node tools/js_verifier.mjs --vectors tests/zip2005_vectors.json   # third implementation
 ```
 
 ## What is implemented
 
 | File | Contents |
 |---|---|
-| `src/zip2005.rs` | `pre_rcm` (137 B layout), `rcm = ToScalar(PRF^expand_rseed(pre_rcm))` with the **`Zcash_ExpandSeed`** personalization, `ToScalar_Orchard` (512-bit → `q_Pallas`), `recovery_leaf_data = H(0x30 ‖ ρ ‖ cm★x)` |
+| `src/zip2005.rs` | `pre_rcm` (137 B layout), `rcm = ToScalar(PRF^expand_rseed(pre_rcm))` with the **`Zcash_ExpandSeed`** personalization, `ToScalar_Orchard` (512-bit → `q_Pallas`), `recovery_leaf_data = H_tag(0x30, ρ ‖ cm★x)` |
 | `src/recover.rs` | `PublicInputs { anchor, rk, nf }`, `Witness`, `check()`, error taxonomy, `Assumption` enum, `PallasStep` enum |
-| `src/encoding.rs` | the wire format: 128-byte public inputs, 2 354-byte witness, `H(0x31‖pi)` statement id, `H(0x32‖witness)` commitment; strict, canonical decoders |
+| `src/encoding.rs` | the wire format: 128-byte public inputs, 2 354-byte witness, `H_tag(0x31, pi)` statement id, `H_tag(0x32, witness)` commitment; strict, canonical decoders |
 | `src/vectors.rs` | recomputes every field of the generator's JSON in Rust: 28 comparisons, including the tree root |
 | `src/minijson.rs` | 200-line JSON reader, no dependencies, numbers kept as text so `2^53+1` survives |
 | `src/bin/zip2005.rs` | CLI: `statement`, `check`, `vectors`; exit `0`/`1`/`2`; **no `prove`**, because there is no AIR yet |
 | `src/bin/recover_kat.rs` | known-answer output + cost measurement |
+| `src/wasm_api.rs` | `extern "C"` ABI (`abi_version`/`alloc`/`free`/`check`/`vectors`), 256-byte output, `0`/`1`/`-1` for verified / false / malformed |
 | `tools/gen_zip2005_vectors.py` | the only source of the constants; `hashlib` only; `--out` / `--check` |
+| `tools/js_verifier.mjs` | a third implementation of the hash-only layer, written from the prose; 33 comparisons against the vectors and a live fixture |
+| `tools/blake2b.mjs` | BLAKE2b-512 with personalization in plain JS — `node:crypto` ignores that option — pinned to `hashlib` by `tools/blake2b_kat.json` (52 cases) |
 | `tests/zip2005_vectors.json` | its committed output, embedded into the test build |
-| `tests/zip2005_vectors.rs`, `tests/cli.rs` | cross-language drift, and the binary's real exit codes |
+| `tests/zip2005_vectors.rs`, `tests/cli.rs`, `tests/wasm_parity.rs`, `tests/js_verifier.rs` | cross-language drift, the binary's real exit codes, native-vs-wasm agreement, and Rust-vs-JavaScript agreement |
 
 ## Measured (linux x86_64, release, 1 000 rounds, `black_box` around every call)
 
