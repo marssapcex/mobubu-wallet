@@ -36,3 +36,6 @@ pnpm-debug.log*
 
 # Rust build output
 /circuit/target/
+
+# handoff: binary bundles are handed over out-of-band, never committed
+handoff/*.tar.gz
